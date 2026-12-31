@@ -7,7 +7,15 @@ This file only tracks where the work stands.
 
 The main session orchestrates. Sub-agents (Sonnet, medium effort) do the building, each with its own paths.
 The orchestrator checks each report against the code and test results before starting the next wave.
-Work is committed locally in small steps as it progresses. Nothing is pushed.
+Work is committed in small steps as it progresses. Sub-agents never push.
+
+Public repository: `madrecha/open-tally-mcp`, still empty. The owner allows pushing reviewed work regularly. Only the
+orchestrator pushes, after scanning files and history for private data.
+
+Before the first push, once wave 1 is reviewed and no agent is running:
+1. Rewrite the local history to remove the test company's name and machine paths, and to use the GitHub private
+   email address (already set for new commits here).
+2. Scan the files, history and commit messages again, then push.
 
 ## Done
 
