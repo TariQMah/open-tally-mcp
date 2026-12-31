@@ -1,0 +1,4 @@
+[fmt]
+printWidth = 100
+# Design documents are written by hand; LICENSE must stay word for word.
+ignorePatterns = ["docs/", "AGENTS.md", "LICENSE"]

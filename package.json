@@ -1,0 +1,40 @@
+{
+  "name": "open-tally-mcp",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "zod": "4.6.7",
+      "hono": "5.0.7",
+      "@types/bun": "1.5.0",
+      "typescript": "6.0.3"
+    }
+  },
+  "scripts": {
+    "fmt": "bun fmt --no-script",
+    "fmt:check": "bun fmt --no-script --check",
+    "lint": "bun lint --no-script",
+    "check": "bun check --no-script -p tsconfig.json && bun run --filter @otm/web check",
+    "test": "bun test",
+    "dev": "bun run --filter \"@otm/server\" --filter \"@otm/web\" dev",
+    "build:web": "bun run --filter @otm/web build",
+    "build:exe": "bun scripts/build-exe.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@typescript-eslint/parser": "8.79.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-vue": "10.14.0",
+    "typescript": "catalog:",
+    "vue-eslint-parser": "10.5.1"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  }
+}

@@ -1,0 +1,135 @@
+/**
+ * HTTP API between the background process and the web page.
+ *
+ * GET    /api/health              HealthResponse
+ * GET    /api/status              StatusResponse
+ * GET    /api/companies           CompaniesResponse
+ * GET    /api/drafts              DraftListQuery -> DraftListResponse
+ * GET    /api/drafts/:id          DraftResponse
+ * PUT    /api/drafts/:id          DraftEditRequest -> DraftResponse
+ * POST   /api/drafts/:id/approve  ApproveRequest -> DraftResponse
+ * POST   /api/drafts/:id/reject   RejectRequest -> DraftResponse
+ * GET    /api/log                 LogListQuery -> LogListResponse
+ * POST   /api/log/delete          LogDeleteRequest -> LogDeleteResponse
+ * GET    /api/settings            Settings
+ * PUT    /api/settings            SettingsUpdate -> Settings
+ * PUT    /api/settings/pin        PinRequest -> Settings
+ * GET    /api/connect             ConnectClientsResponse
+ * POST   /api/connect/:id         ConnectActionResponse
+ * DELETE /api/connect/:id         ConnectActionResponse
+ */
+import { z } from "zod";
+
+import { DraftSchema, DraftStatusSchema } from "./draft.ts";
+import { LedgerInputSchema } from "./ledger.ts";
+import { LogEntrySchema } from "./log.ts";
+import { ModeSchema, TallyAddressSchema } from "./settings.ts";
+import { VoucherInputSchema } from "./voucher.ts";
+
+export const ApiErrorSchema = z.object({
+  error: z.object({ message: z.string(), details: z.array(z.string()).optional() }),
+});
+export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+export const HealthResponseSchema = z.object({ ok: z.literal(true), version: z.string() });
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const StatusResponseSchema = z.object({
+  version: z.string(),
+  tally: TallyAddressSchema.extend({ connected: z.boolean(), message: z.string() }),
+  openCompanies: z.array(z.string()),
+  mode: ModeSchema,
+  pendingDrafts: z.int().nonnegative(),
+});
+export type StatusResponse = z.infer<typeof StatusResponseSchema>;
+
+export const CompanySchema = z.object({
+  name: z.string(),
+  open: z.boolean(),
+  effectiveMode: ModeSchema,
+  overrideMode: ModeSchema.nullable(),
+});
+export type Company = z.infer<typeof CompanySchema>;
+
+export const CompaniesResponseSchema = z.object({ companies: z.array(CompanySchema) });
+export type CompaniesResponse = z.infer<typeof CompaniesResponseSchema>;
+
+const limit = z.coerce.number().int().min(1).max(200).default(50);
+const offset = z.coerce.number().int().min(0).default(0);
+
+export const DraftListQuerySchema = z.object({
+  status: DraftStatusSchema.optional(),
+  company: z.string().optional(),
+  limit,
+  offset,
+});
+export type DraftListQuery = z.infer<typeof DraftListQuerySchema>;
+
+export const DraftListResponseSchema = z.object({
+  drafts: z.array(DraftSchema),
+  total: z.int().nonnegative(),
+});
+export type DraftListResponse = z.infer<typeof DraftListResponseSchema>;
+
+export const DraftResponseSchema = z.object({ draft: DraftSchema });
+export type DraftResponse = z.infer<typeof DraftResponseSchema>;
+
+/** The user's corrected entry. Parsing turns rupee amounts into paise. */
+export const DraftEditRequestSchema = z.discriminatedUnion("target", [
+  z.object({ target: z.literal("voucher"), after: VoucherInputSchema }),
+  z.object({ target: z.literal("ledger"), after: LedgerInputSchema }),
+]);
+export type DraftEditRequest = z.input<typeof DraftEditRequestSchema>;
+
+const pin = z.string().regex(/^\d{4,8}$/, "The PIN is 4 to 8 digits.");
+
+export const ApproveRequestSchema = z.object({ pin: pin.optional() });
+export type ApproveRequest = z.infer<typeof ApproveRequestSchema>;
+
+export const RejectRequestSchema = z.object({ reason: z.string().trim().max(500).optional() });
+export type RejectRequest = z.infer<typeof RejectRequestSchema>;
+
+export const LogListQuerySchema = z.object({ company: z.string().optional(), limit, offset });
+export type LogListQuery = z.infer<typeof LogListQuerySchema>;
+
+export const LogListResponseSchema = z.object({
+  entries: z.array(LogEntrySchema),
+  total: z.int().nonnegative(),
+});
+export type LogListResponse = z.infer<typeof LogListResponseSchema>;
+
+/** Delete chosen entries, everything older than a time, or everything. Exactly one. */
+export const LogDeleteRequestSchema = z.union([
+  z.strictObject({ ids: z.array(z.string()).min(1) }),
+  z.strictObject({ before: z.iso.datetime() }),
+  z.strictObject({ all: z.literal(true) }),
+]);
+export type LogDeleteRequest = z.infer<typeof LogDeleteRequestSchema>;
+
+export const LogDeleteResponseSchema = z.object({ deleted: z.int().nonnegative() });
+export type LogDeleteResponse = z.infer<typeof LogDeleteResponseSchema>;
+
+/** Set, change or (with `newPin: null`) remove the approval PIN. */
+export const PinRequestSchema = z.object({ currentPin: pin.optional(), newPin: pin.nullable() });
+export type PinRequest = z.infer<typeof PinRequestSchema>;
+
+export const ConnectClientSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  installed: z.boolean(),
+  connected: z.boolean(),
+  /** `false`: show `steps` for the user to follow by hand. */
+  canAutoConnect: z.boolean(),
+  steps: z.array(z.string()),
+});
+export type ConnectClient = z.infer<typeof ConnectClientSchema>;
+
+export const ConnectClientsResponseSchema = z.object({ clients: z.array(ConnectClientSchema) });
+export type ConnectClientsResponse = z.infer<typeof ConnectClientsResponseSchema>;
+
+export const ConnectActionResponseSchema = z.object({
+  client: ConnectClientSchema,
+  message: z.string(),
+  backupPath: z.string().nullable(),
+});
+export type ConnectActionResponse = z.infer<typeof ConnectActionResponseSchema>;

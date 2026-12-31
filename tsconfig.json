@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": ["bun"]
+  },
+  "include": ["packages/*/**/*.ts", "apps/server/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["**/node_modules", "**/dist"]
+}
