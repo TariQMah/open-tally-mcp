@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { defaultSettings } from "@otm/shared";
+import { TallyError } from "@otm/tally";
 import { Hono } from "hono";
 
 import { createMcpRoutes } from "./index.ts";
@@ -172,7 +173,22 @@ describe("reading", () => {
 
   test("outstanding bills with ageing", async () => {
     const text = await ok("get_outstanding", { kind: "receivables" });
-    expect(text).toContain("Total ₹2,000.00");
+    expect(text).toContain("Bills ₹2,000.00. Advances and credit notes ₹0.00.");
+    t.fake.addVoucher({
+      date: "2026-06-01",
+      type: "Receipt",
+      lines: [
+        { ledger: "Cash", amount: -500_00 },
+        {
+          ledger: "Asha Stores",
+          amount: 500_00,
+          bills: [{ type: "Advance", name: "ADV-1", amount: 500_00, period: "" }],
+        },
+      ],
+    });
+    const withAdvance = await ok("get_outstanding", { kind: "receivable" });
+    expect(withAdvance).toContain("Advances and credit notes ₹500.00. Net of bills ₹1,500.00.");
+    expect(withAdvance).toContain("advance or credit note");
     expect(text).toContain('bill "INV-1"');
     expect(text).toContain("214 days overdue");
   });
@@ -222,6 +238,20 @@ describe("reading", () => {
         expect(text).toStartWith("PARTIAL RESULT");
         expect(text).toContain("1-Apr-2026 to 30-Apr-2026");
       }
+    } finally {
+      t.ctx.tally = real;
+    }
+  });
+
+  test("a busy Tally is not to be called again at once", async () => {
+    const real = t.ctx.tally;
+    t.ctx.tally = () => {
+      const tally = real();
+      tally.status = () => Promise.reject(new TallyError("busy", "Tally is busy."));
+      return tally;
+    };
+    try {
+      expect(await fails("search_vouchers")).toContain("Do not call again at once");
     } finally {
       t.ctx.tally = real;
     }

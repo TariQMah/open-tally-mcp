@@ -103,6 +103,8 @@ async function ledgerDetails(call: Call, company: string, ledger: LedgerInfo): P
     l.registrationType !== undefined && `- GST registration: ${l.registrationType}`,
     l.billWise !== undefined && `- bill by bill: ${l.billWise ? "yes" : "no"}`,
     l.creditDays !== undefined && `- credit days: ${l.creditDays}`,
+    found.unsupported.length > 0 &&
+      `- Tally also holds values that cannot be shown here: ${found.unsupported.join(", ")}.`,
   );
 }
 
@@ -253,7 +255,9 @@ const getReport: Tool = {
       if (stock.lines.length === 0) return `There is no stock to show ${of}.`;
       const { rows, footer } = paginate(stock.lines, page, "lines");
       return lines(
-        `Closing stock ${of}, as at ${showDate(range.to)}. Total value ${rupees(stock.totalPaise)}.`,
+        `Stock Summary ${of}, as at ${showDate(range.to)}. Total value ${rupees(stock.totalPaise)}.`,
+        "This can differ from the closing stock in the Profit and Loss or Balance Sheet. Do not " +
+          "present one as the other.",
         ...rows.map((line) =>
           [
             call.shown.text(line.name),
@@ -325,7 +329,11 @@ const getLedgerStatement: Tool = {
     const page = args.page();
     const company = (await findCompany(call, args.text("company"))).name;
     const ledger = await findLedger(call, company, wanted);
-    const s = await call.tally.ledgerStatement(company, { ...range, ledger: ledger.name });
+    const s = await call.tally.ledgerStatement(
+      company,
+      { ...range, ledger: ledger.name },
+      call.read,
+    );
     const { shown } = call;
     const { rows, footer } = paginate(s.entries, page, "transactions");
     return lines(
@@ -390,11 +398,14 @@ const getOutstanding: Tool = {
     const unbilled = result.unbilled.filter((u) => party === undefined || u.party === party);
     const sign = kind === "receivable" ? "debit" : "credit";
     const buckets = { notDue: 0, days1to30: 0, days31to60: 0, days61to90: 0, over90: 0 };
-    let billed = 0;
+    let due = 0;
+    let advances = 0;
     for (const bill of bills) {
-      const value = bill.side === sign ? bill.amountPaise : -bill.amountPaise;
-      buckets[bill.bucket] += value;
-      billed += value;
+      // A bill on the other side is an advance or a credit note.
+      if (bill.side === sign) {
+        buckets[bill.bucket] += bill.amountPaise;
+        due += bill.amountPaise;
+      } else advances += bill.amountPaise;
     }
     const other = unbilled.reduce((sum, u) => sum + u.amountPaise, 0);
     const { shown } = call;
@@ -403,18 +414,23 @@ const getOutstanding: Tool = {
     return lines(
       `${title} by ${shown.text(company)} as at ${showDate(asOf)}` +
         `${party === undefined ? "" : `, party ${shown.text(party)}`}.`,
-      `Total ${rupees(billed + other)}: ${rupees(billed)} in ${bills.length} bills and ` +
-        `${rupees(other)} not held against any bill.`,
-      `Bills by days overdue: not yet due ${rupees(buckets.notDue)}; 1-30 ${rupees(buckets.days1to30)}; ` +
+      `Bills ${rupees(due)}. Advances and credit notes ${rupees(advances)}. ` +
+        `Net of bills ${rupees(due - advances)}.`,
+      `Not held against any bill ${rupees(other)}. Net total ${rupees(due - advances + other)}.`,
+      `Bills (without advances) by days overdue: not yet due ${rupees(buckets.notDue)}; 1-30 ${rupees(buckets.days1to30)}; ` +
         `31-60 ${rupees(buckets.days31to60)}; 61-90 ${rupees(buckets.days61to90)}; ` +
         `over 90 ${rupees(buckets.over90)}.`,
-      "A negative total means an advance or credit in the party's favour.",
+      "A negative net means more was advanced or credited than is due.",
       ...rows.map((b) =>
         [
           shown.text(b.party),
           `bill ${shown.text(b.name)} of ${showDate(b.billDate)}, due ${showDate(b.dueDate)}`,
           `${rupees(b.amountPaise)} ${b.side}`,
-          b.overdueDays > 0 ? `${b.overdueDays} days overdue` : "not yet due",
+          b.side !== sign
+            ? "advance or credit note"
+            : b.overdueDays > 0
+              ? `${b.overdueDays} days overdue`
+              : "not yet due",
         ].join(" | "),
       ),
       footer,
@@ -493,7 +509,7 @@ const searchVouchers: Tool = {
       ledgerName === undefined ? undefined : (await findLedger(call, name, ledgerName)).name;
     const voucherType =
       typeName === undefined ? undefined : await findVoucherType(call, name, typeName);
-    const found = await call.tally.searchVouchers(name, {
+    const query = {
       ...range,
       ...(ledger === undefined ? {} : { ledger }),
       ...(voucherType === undefined ? {} : { voucherType }),
@@ -501,7 +517,9 @@ const searchVouchers: Tool = {
       ...(min === undefined ? {} : { minPaise: min }),
       ...(max === undefined ? {} : { maxPaise: max }),
       limit: Number.MAX_SAFE_INTEGER,
-    });
+      allMatches: true,
+    };
+    const found = await call.tally.searchVouchers(name, query, call.read);
     const { shown } = call;
     if (found.total === 0) {
       return lines(
@@ -526,8 +544,11 @@ const searchVouchers: Tool = {
     const { rows, footer } = paginate(found.vouchers, page, "entries");
     return lines(
       !found.complete && partial(found.covered),
-      `${found.total} entries in ${shown.text(name)}, ${span(range)}, oldest first. ` +
-        `Their totals add up to ${rupees(total)}.`,
+      found.complete
+        ? `${found.total} entries in ${shown.text(name)}, ${span(range)}, oldest first. ` +
+            `Their totals add up to ${rupees(total)}.`
+        : `${found.total} entries found so far in ${shown.text(name)}, oldest first. They add up ` +
+            `to ${rupees(total)}, which is NOT the total for ${span(range)}.`,
       ledger !== undefined &&
         `On ${shown.text(ledger)} in these entries: debit ${rupees(debit)}, credit ${rupees(credit)}.`,
       ...rows.map((v) => voucherRow(call, v)),
@@ -611,12 +632,17 @@ const getVoucher: Tool = {
     const period = range ?? financialYear(financialYearStart(call.today));
     const voucherType =
       typeName === undefined ? undefined : await findVoucherType(call, company, typeName);
-    const found = await call.tally.searchVouchers(company, {
-      ...period,
-      ...(voucherType === undefined ? {} : { voucherType }),
-      text: number ?? "",
-      limit: Number.MAX_SAFE_INTEGER,
-    });
+    const found = await call.tally.searchVouchers(
+      company,
+      {
+        ...period,
+        ...(voucherType === undefined ? {} : { voucherType }),
+        text: number ?? "",
+        limit: Number.MAX_SAFE_INTEGER,
+        allMatches: true,
+      },
+      call.read,
+    );
     const matches = found.vouchers.filter((v) => v.voucherNumber === number);
     const [only, second] = matches;
     if (!found.complete && (!only || !second)) {

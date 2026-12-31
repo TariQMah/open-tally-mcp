@@ -5,7 +5,7 @@ import { TallyError, type TallyErrorCode } from "@otm/tally";
 import { Hono } from "hono";
 
 import type { AppContext } from "../changes/types.ts";
-import type { Call } from "./call.ts";
+import { READ_DEADLINE_MS, type Call } from "./call.ts";
 import { ToolError } from "./errors.ts";
 import { Args } from "./input.ts";
 import { localToday } from "./period.ts";
@@ -33,7 +33,8 @@ const NEXT: Partial<Record<TallyErrorCode, string>> = {
   not_found: " Use find_master or search_vouchers to find it.",
   changed: " Read the entry again, then retry.",
   invalid: " Correct the input and try again.",
-  busy: " Wait a moment, then try again.",
+  busy: " Do not call again at once: wait a minute, or tell the user that Tally is busy.",
+  incomplete: " Do not repeat the same call: ask for a shorter period, or give the date.",
 };
 
 /** Listing tools must not wait long for Tally. */
@@ -99,7 +100,7 @@ export function createMcpRoutes(ctx: AppContext, options: McpOptions = {}): Hono
       };
     });
 
-    server.setRequestHandler("tools/call", async (request) => {
+    server.setRequestHandler("tools/call", async (request, extra) => {
       const { name, arguments: input } = request.params;
       const tool = TOOLS.find((t) => t.name === name);
       let hide = true;
@@ -124,6 +125,7 @@ export function createMcpRoutes(ctx: AppContext, options: McpOptions = {}): Hono
           today: today(),
           origin: { client: decodeHeader(client).slice(0, 100) },
           links,
+          read: { deadlineMs: READ_DEADLINE_MS, signal: extra.mcpReq.signal },
         };
         const text = await tool.run(new Args(input, Object.keys(tool.properties)), call);
         return { content: [{ type: "text" as const, text }] };

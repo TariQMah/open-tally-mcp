@@ -15,4 +15,8 @@
 - Without a period you get this financial year. The result says which dates were used.
 - For "how much did we pay for X", call `search_vouchers` with `ledger`. It gives the totals.
 - On the balance sheet and profit and loss, indented lines are parts of the line above.
+- The stock summary can differ from the closing stock in the profit and loss. Never present one
+  as the other.
+- If Tally is busy or a result is partial, do not repeat the call at once. Ask for a shorter
+  period.
 - If nothing is found, check the period before saying there is nothing.
