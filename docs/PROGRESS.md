@@ -77,6 +77,17 @@ Carry into wave 2:
 - Refuse to edit an entry that has details we cannot represent, so nothing is silently lost.
 - CI has never run, and the web pages are placeholders not yet viewed in a browser.
 
+**Web page polish** (requested by the owner; a new sub-agent, after the web page's second round is committed)
+- Lucide icons in place of the present ones, bundled locally, only the icons used.
+- A better looking and more consistent design: spacing, typography, hierarchy, denser tables, clearer states.
+- Work without a mouse, in the manner of TallyPrime, because the users know Tally:
+  - keys Tally users know where the browser allows it: `Alt+G` go to, `Ctrl+A` accept, `Esc` back, `Enter` next field
+    or open, arrows to move in lists, `Alt+D` delete;
+  - the key shown on or beside each button, and a list of all keys on `?` or `F1`;
+  - never take over keys the browser needs (`Ctrl+T`, `Ctrl+W`, `F5`, `F12`), nor single letters while typing;
+  - approving or deleting by key still shows the entry first and asks once; holding a key down never approves two.
+- Screen readers, 200% zoom, dark mode and the strict content security policy keep working.
+
 **Wave 3**
 1. Connect buttons: Claude Desktop, Claude Code, OpenCode, Pi; settings backup; copy-paste steps for others.
 2. Velopack installer and updates, start at login, release command for the signing PC. Test an update while the
