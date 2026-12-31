@@ -3,6 +3,40 @@
 Updated 1 January 2027. Decisions and measurements are in `DESIGN.md`; working rules are in `../AGENTS.md`.
 This file only tracks where the work stands.
 
+## Handover: read this first
+
+State at the last update of this file; `git log` shows what came after.
+
+**Sub-agents at work** (Sonnet, medium effort; their reports arrive by themselves, do not start duplicates)
+
+| Work | Paths | What to check when it reports |
+|---|---|---|
+| Tally client, round 4 | `packages/tally`, `docs/tally-notes.md` | Payee names, cheque notes and similar kept by sending unchanged lines back; reasons for locked lines; no `OTM-TEST` entries left |
+| Web page polish | `apps/web` | Lucide icons, design, Tally-style keys, day-first dates, locked lines, new-duplicate warning. Look at the screenshots |
+| Connect | `apps/server/src/connect`, `/connect` routes, `docs/connect-notes.md` | Real AI app settings untouched; which apps are automatic; what the web page needs |
+| Installer, updates, release | `scripts`, `.github`, `main.ts`, `serve.ts`, `apps/server/src/update`, `docs/releasing.md` | Update while a bridge is open; the stable path for AI apps, to be passed to Connect; all test installs removed |
+
+**Then, in this order**
+1. Review each report: read the risky code, run the checks, fix through sub-agents.
+2. Web page for Connect and for updates.
+3. Try it all together: the built EXE, a real AI app and the real Tally, in the test company.
+4. Accuracy tests with small models, user documentation, security review.
+
+**Review and push**
+- Test a clean clone: `bun install --frozen-lockfile`, then the four checks and `bun run build:web`, in parallel.
+- Scan with `python3 -I .local/scan.py origin/main..main`. Known harmless matches are listed in
+  `.local/scan-notes.txt`. No AI credit lines in commits.
+- Push only the reviewed commit: `git push origin <commit>:main`. The owner has allowed regular pushes of reviewed work.
+- Leftover test entries: bundle `.local/leftover-check.ts` and run it with Windows Bun, giving the company name from
+  `.local/test-company.txt`. Ask Tally for one month at a time, never for all years.
+
+**What the owner asked for**
+- Ask questions with the question tool, and raise suggestions that may not be a good option.
+- The owner restarts Tally when it stops answering; tell them what was sent. Testing on it is fine.
+- Commit as work progresses. Rules live in `AGENTS.md`, not `CLAUDE.md`.
+- The Renovate pull request on GitHub is untouched; the owner has not decided.
+- Shortcut keys in the web page still need a try in Chrome or Edge on Windows by the owner.
+
 ## How the work is run
 
 The main session orchestrates. Sub-agents (Sonnet, medium effort) do the building, each with its own paths.
