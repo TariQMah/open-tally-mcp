@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import { useConfirmGuard } from "../composables/useConfirmGuard.ts";
 import { useLayer } from "../composables/useLayer.ts";
@@ -13,6 +13,13 @@ const props = defineProps<{
   disable?: boolean;
 }>();
 const emit = defineEmits<{ cancel: []; confirm: [] }>();
+
+/** The focus goes into the dialog, unless a box in it (the PIN) already took it. */
+const card = ref<{ $el: HTMLElement } | null>(null);
+function takeFocus(): void {
+  const element = card.value?.$el;
+  if (element && !element.contains(document.activeElement)) element.focus();
+}
 
 const show = computed({
   get: () => props.open,
@@ -35,8 +42,8 @@ useLayer({
 </script>
 
 <template>
-  <q-dialog v-model="show">
-    <q-card class="dialog">
+  <q-dialog v-model="show" @show="takeFocus">
+    <q-card ref="card" class="dialog" tabindex="-1">
       <form data-accept @submit.prevent="confirm">
         <q-card-section>
           <h2 class="dialog__title">{{ title }}</h2>

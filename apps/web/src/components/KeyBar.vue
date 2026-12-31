@@ -3,8 +3,8 @@
 import { X } from "@lucide/vue";
 import { computed, onBeforeUnmount, onMounted, shallowRef } from "vue";
 
-import { available, dialogOpen } from "../lib/commands.ts";
-import { COMMANDS, type CommandId, keyText } from "../lib/keys.ts";
+import { available, dialogOpen, isTyping } from "../lib/commands.ts";
+import { chordText, COMMANDS, type CommandId } from "../lib/keys.ts";
 import { keyHints } from "../lib/ui.ts";
 import AppIcon from "./AppIcon.vue";
 
@@ -19,8 +19,11 @@ function look(): void {
     dialog: dialogOpen(),
   };
 }
-// The new focus is known only after the events have run.
-const later = () => setTimeout(look, 0);
+// The new focus is known only after the events have run, and a closing dialog takes a moment.
+const later = () => {
+  setTimeout(look, 0);
+  setTimeout(look, 500);
+};
 onMounted(() => {
   document.addEventListener("focusin", later);
   document.addEventListener("focusout", later);
@@ -36,14 +39,17 @@ const LEFT_OUT = new Set<CommandId>(["previous", "next", "first", "last"]);
 
 const shown = computed(() => {
   const actions = available(focus.value.target, focus.value.dialog);
+  const typing = isTyping(focus.value.target);
   const list = COMMANDS.filter(
     (command) => !command.id.startsWith("page-") && !LEFT_OUT.has(command.id),
   ).flatMap((command) => {
     const action = actions[command.id];
-    if (!action) return [];
-    return [{ key: keyText(command.id), label: action.hint ?? command.short }];
+    // In a text box only some keys work.
+    const chord = command.chords.find((item) => !typing || item.typing);
+    if (!action || !chord) return [];
+    return [{ key: chordText(chord), label: action.hint ?? command.short }];
   });
-  if (actions.next) list.unshift({ key: "Up / Down", label: "Move" });
+  if (actions.next && !typing) list.unshift({ key: "Up / Down", label: "Move" });
   return list;
 });
 </script>

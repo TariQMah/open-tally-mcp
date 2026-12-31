@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Confirms approval of one or several entries, and asks for the PIN when one is set. */
 import type { Draft } from "@otm/shared";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 
 import { useConfirmGuard } from "../composables/useConfirmGuard.ts";
 import { useLayer } from "../composables/useLayer.ts";
@@ -13,6 +13,13 @@ import MessageBox from "./MessageBox.vue";
 const props = defineProps<{ ids: string[] | null; pinNeeded: boolean }>();
 const emit = defineEmits<{ close: []; hidden: [] }>();
 const store = useDraftsStore();
+
+/** The focus goes into the dialog, unless a box in it (the PIN) already took it. */
+const card = ref<{ $el: HTMLElement } | null>(null);
+function takeFocus(): void {
+  const element = card.value?.$el;
+  if (element && !element.contains(document.activeElement)) element.focus();
+}
 
 const pin = ref("");
 const working = ref(false);
@@ -65,6 +72,8 @@ async function confirm(): Promise<void> {
   const stopped = failed.find((outcome) => outcome.stop);
   if (stopped) {
     problems.value = [stopped.message];
+    // Back to the PIN, to type it again.
+    void nextTick(() => card.value?.$el.querySelector<HTMLElement>("input")?.focus());
     entries.value = entries.value.filter(
       (draft) => store.canApprove(draft.id) || store.canFinish(draft.id),
     );
@@ -79,8 +88,8 @@ useLayer({
 </script>
 
 <template>
-  <q-dialog v-model="show" :persistent="working" @hide="emit('hidden')">
-    <q-card class="dialog">
+  <q-dialog v-model="show" :persistent="working" @show="takeFocus" @hide="emit('hidden')">
+    <q-card ref="card" class="dialog" tabindex="-1">
       <q-card-section>
         <h2 class="dialog__title">
           {{
