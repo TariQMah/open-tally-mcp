@@ -62,8 +62,33 @@ Likely, not proven:
 - Low RAM makes a large request worse through paging. It is not needed to explain the freeze: the same request took the
   same time at different amounts of free RAM.
 
-So the package reads vouchers a month at a time, always with the period set, looks entries up with a small fetch,
-and after a timeout sends nothing but a light probe until Tally answers.
+### What fills the reply
+
+The collection export writes many elements nobody asked for. A report of our own (`REPORT`, `FORM`, `PART`, `LINE`,
+`FIELD` over the same collection, with ledger lines as an exploded part repeating over `AllLedgerEntries`) gave
+**identical values for every field of every voucher**, over one month and over six:
+
+| | Collection export | Own report |
+|---|---|---|
+| Reply size | 7 times larger | 1 |
+| Time, one month | about the same | about the same |
+| Time, six months | 1.4 times longer | 1 |
+
+So searches and statements use the report, and one voucher is read with the full collection export. A `PART` needs
+`REPEAT` and `SCROLLED`, or the reply is empty.
+
+### How the package keeps requests small
+
+- A long period is read in pieces of whole months: one month first, then sized from the last piece's time to take
+  about 2 seconds, never more than 12 months, with a 200 ms gap between pieces. The time after the newest entry is one
+  piece.
+- Reading stops between pieces when enough has been found, the deadline passes or the caller aborts, and the result
+  says which dates it covers.
+- A lookup without a date asks only for `DATE`, newest months first, then reads that month in full. Over all the books
+  an entry that does not exist took 9 to 16 seconds, with Tally responding between pieces.
+- After a timeout nothing but a very small request is sent until Tally answers.
+- Ledger balances, trial balance and bills over all the books answered in under 0.2 s, so they are not split: Tally
+  keeps balances and does not add them up from vouchers.
 
 ## Identifiers
 
@@ -98,7 +123,10 @@ Address a voucher as
 
 - `ACTION="Create"` for an existing name (any capitals) **alters** it. `ACTION="Alter"` for a missing name **creates**
   it. Check existence first.
-- Alter merges: fields not sent stay. A new `NAME.LIST` renames and keeps the MasterID.
+- Alter merges top-level fields: those not sent stay. A new `NAME.LIST` renames and keeps the MasterID; aliases are
+  further names in that list, so send them again.
+- **A list of dated records is replaced as a whole.** Sending one `LEDMAILINGDETAILS.LIST` with only a pincode removes
+  every other dated record and the state of that one. Read all of them, change the one in force and send all back.
 - Deleting a ledger with entries answers "Cannot be deleted!".
 - Address, state, country, pincode (`LEDMAILINGDETAILS.LIST`), GSTIN and registration type (`LEDGSTREGDETAILS.LIST`),
   bill-wise, credit days and opening balance all read back as written.
@@ -120,7 +148,7 @@ Address a voucher as
 - Bank allocations: `Cheque`, `Inter Bank Transfer` with `TRANSFERMODE` NEFT, RTGS or IMPS, `UPI`, `Card`, `Others`
   and `e-Fund Transfer` were all kept.
 - Bill allocations: `New Ref` and `Agst Ref` with a due date in `BILLCREDITPERIOD` work, and show in the `Bill`
-  collection. `Advance` and `On Account` have not been tried.
+  collection. `Advance` works too and is a bill of its own. `On Account` is kept on the line but is not a bill.
 - A voucher type set to manual numbering keeps the number sent; automatic types assign their own, and an alter keeps it.
 - `ALLLEDGERENTRIES` covers invoice vouchers too, including the accounting side of stock lines.
 
@@ -130,6 +158,12 @@ Address a voucher as
 - The reserved Profit & Loss ledger's closing balance includes the profit, so a trial balance must use its opening.
 - Tally's built-in `Trial Balance`, `Balance Sheet`, `Profit and Loss`, `Bills Payable` and `Bills Receivable` can be
   exported with TYPE `Data`. Our group totals and bill totals agreed with them.
+- `Bills Receivable` and `Bills Payable` file a bill by its sign, not by the party's group: an advance from a customer
+  is listed under payable.
+- `Stock Summary` exports as `DSPACCNAME` / `DSPSTKINFO` pairs with quantity, rate and value (negative is stock held).
+  Its total equals the stock items' `CLOSINGVALUE`. In this company quantity and rate were empty.
+- That company does not integrate accounts with inventory, and the closing stock in its Profit and Loss is a different
+  figure from the Stock Summary. Do not present one as the other.
 
 ## Still open
 
