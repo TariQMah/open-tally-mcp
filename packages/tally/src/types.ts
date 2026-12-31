@@ -112,6 +112,16 @@ export interface VoucherSummary {
   lines: { ledger: string; side: Side; amountPaise: Paise }[];
 }
 
+export interface LockedLine {
+  /** Place in `lines`, from 0. */
+  line: number;
+  ledger: string;
+  /** In plain words, for example "GST rate details" or "a payee name". */
+  reasons: string[];
+  /** Another ledger of the voucher that the line names, so it has to stay on the voucher. */
+  needsLedger?: string;
+}
+
 export interface VoucherDetail extends Omit<VoucherSummary, "lines"> {
   /** Set when an app gave the entry its own identifier; `otm-…` for entries made here. */
   remoteId: string;
@@ -121,9 +131,12 @@ export interface VoucherDetail extends Omit<VoucherSummary, "lines"> {
   /** Why it cannot. An entry with anything here must not be altered. */
   unsupported: string[];
   /**
-   * Ledgers whose line holds GST rate details. An alter keeps them only if that line is left as it
-   * is (same ledger, side, amount, bank and bill details), and is refused otherwise.
+   * Lines holding details that only Tally can write. An alter keeps them only if the line is left
+   * as it is (same ledger, side, amount, bank and bill details; and the same date if it has bank
+   * or bill details), and is refused otherwise.
    */
+  lockedLines: LockedLine[];
+  /** The ledgers of `lockedLines`. */
   lockedLedgers: string[];
 }
 

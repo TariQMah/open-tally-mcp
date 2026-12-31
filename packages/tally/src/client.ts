@@ -13,6 +13,7 @@ import {
 } from "@otm/shared";
 
 import { TallyError, type NeedsCheck } from "./errors.ts";
+import { lockedMessage, matchLines } from "./locked.ts";
 import { collectionItems, importResult, type ImportResult } from "./parse.ts";
 import { findLedger, remoteIdFor, TallyReader } from "./reader.ts";
 import { collectionRequest, importRequest } from "./requests.ts";
@@ -24,7 +25,7 @@ import type {
   WriteResult,
 } from "./types.ts";
 import { compactDate, namedDate, signedPaise, tallyAmount, toAmount } from "./values.ts";
-import { child, children, childText, escapeXml, type XmlNode } from "./xml.ts";
+import { child, children, childText, decodeXml, escapeXml, type XmlNode } from "./xml.ts";
 
 const TYPE_NAMES: Record<VoucherType, string> = {
   journal: "Journal",
@@ -467,8 +468,8 @@ const ENTRY_XML = /<ALLLEDGERENTRIES\.LIST>[\s\S]*?<\/ALLLEDGERENTRIES\.LIST>/g;
 
 /**
  * The lines of `next` that are unchanged, as Tally wrote them, by their place in `next`. Sending
- * those back keeps GST details this package cannot express. Throws if a line with GST rate details
- * would not be among them.
+ * those back keeps what this package cannot express. Throws if a locked line would not be among
+ * them.
  */
 function keptLines(
   original: { detail: VoucherDetail; xml: string },
@@ -476,23 +477,23 @@ function keptLines(
 ): Map<number, string> {
   const { detail, xml } = original;
   const blocks = (xml.match(ENTRY_XML) ?? []).filter((block) => block.includes("<LEDGERNAME"));
-  const sameDate = detail.date === next.date;
-  const kept = new Map<number, string>();
-  detail.lines.forEach((line, at) => {
-    const block = blocks.length === detail.lines.length ? blocks[at] : undefined;
-    // Bank and bill details carry dates of their own, which must be rebuilt when the entry moves.
-    const movable = sameDate || (!line.bank && !line.bills);
-    const match = next.lines.findIndex((l, i) => !kept.has(i) && Bun.deepEquals(l, line, true));
-    if (block && movable && match >= 0) kept.set(match, block);
-    else if (detail.lockedLedgers.includes(line.ledger)) {
-      throw new TallyError(
-        "unsupported",
-        `The "${line.ledger}" line has GST rate details, which would be lost. Leave that line ` +
-          "as it is, or make this change in Tally.",
-      );
+  const { kept, problems } = matchLines(detail, next);
+  const sent = new Map<number, string>();
+  if (blocks.length === detail.lines.length) {
+    const ledgers = new Set(next.lines.map((l) => l.ledger.toLowerCase()));
+    for (const [to, from] of kept) {
+      // A line naming a party that has left the voucher is rebuilt instead.
+      const party = /<BANKPARTYNAME>([^<]+)</.exec(blocks[from]!)?.[1];
+      if (!party || ledgers.has(decodeXml(party).toLowerCase())) sent.set(to, blocks[from]!);
     }
-  });
-  return kept;
+  }
+  // Without the XML of the lines, nothing locked can be kept.
+  const [first] =
+    blocks.length === detail.lines.length
+      ? problems
+      : detail.lockedLines.map((l) => ({ ...l, problem: "changed" as const }));
+  if (first) throw new TallyError("unsupported", lockedMessage(first));
+  return sent;
 }
 
 /** Every value in a line sent back must still be there. */
@@ -786,7 +787,8 @@ function confirm(saved: VoucherDetail, wanted: Voucher): void {
       !bank ||
       (l.bank?.transactionType === bank.transactionType &&
         text(l.bank.instrumentNumber) === text(bank.instrumentNumber) &&
-        l.bank.instrumentDate === (bank.instrumentDate ?? wanted.date) &&
+        // A line sent back as it was may have no instrument date at all.
+        (l.bank.instrumentDate ?? wanted.date) === (bank.instrumentDate ?? wanted.date) &&
         text(l.bank.bankName) === text(bank.bankName));
     const bills = line.bills;
     const billKey = (b: NonNullable<VoucherLine["bills"]>[number], due: boolean): string =>

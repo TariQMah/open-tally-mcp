@@ -90,7 +90,20 @@ async function cleanUp(): Promise<void> {
   let removedLedgers = 0;
   for (const { requestId, date } of state.vouchers.toReversed()) {
     const v = await client.getVoucher(company!, { requestId, date });
-    if (!v) continue;
+    if (!v) {
+      // Tally may have kept it as a failed import, which holds on to its ledgers.
+      await client.transport.send(
+        importRequest(
+          "Vouchers",
+          company!,
+          `<VOUCHER REMOTEID="otm-${requestId}" VCHTYPE="Journal" ACTION="Delete">` +
+            `<DATE>${date.replaceAll("-", "")}</DATE>` +
+            "<VOUCHERTYPENAME>Journal</VOUCHERTYPENAME></VOUCHER>",
+        ),
+        { write: true },
+      );
+      continue;
+    }
     await client.deleteVoucher(company!, v.tallyId, { date: v.date });
     removedVouchers++;
   }
@@ -548,6 +561,74 @@ async function gstAndNames(c: string): Promise<void> {
   }
 }
 
+/** What only Tally can write on a bank line or a VAT line stays when the line is left alone. */
+async function keptDetails(c: string): Promise<void> {
+  const requestId = id("kept");
+  const entry = (ledger: string, debit: boolean, more = "") =>
+    `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${ledger}</LEDGERNAME>` +
+    `<ISDEEMEDPOSITIVE>${debit ? "Yes" : "No"}</ISDEEMEDPOSITIVE>` +
+    `<AMOUNT>${debit ? "-" : ""}100.00</AMOUNT>${more}</ALLLEDGERENTRIES.LIST>`;
+  const bankLine =
+    "<BANKALLOCATIONS.LIST><DATE>20251201</DATE><INSTRUMENTDATE>20251201</INSTRUMENTDATE>" +
+    "<TRANSACTIONTYPE>Cheque/DD</TRANSACTIONTYPE><INSTRUMENTNUMBER>000999</INSTRUMENTNUMBER>" +
+    `<PAYMENTFAVOURING>${P} Payee</PAYMENTFAVOURING>` +
+    `<BANKPARTYNAME>${names.expense}</BANKPARTYNAME>` +
+    "<CHEQUECROSSCOMMENT>A/c Payee</CHEQUECROSSCOMMENT>" +
+    "<CASHDENOMINATION>0-1-0-0-0-0-0-0-0-0-0-0</CASHDENOMINATION>" +
+    "<AMOUNT>100.00</AMOUNT></BANKALLOCATIONS.LIST>";
+  await noteVoucher(requestId, day1);
+  const reply = await client.transport.send(
+    importRequest(
+      "Vouchers",
+      c,
+      `<VOUCHER VCHTYPE="Payment" ACTION="Create" REMOTEID="otm-${requestId}" ` +
+        `OBJVIEW="Accounting Voucher View"><DATE>20251201</DATE>` +
+        "<EFFECTIVEDATE>20251201</EFFECTIVEDATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME>" +
+        `<NARRATION>${P} kept</NARRATION><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>` +
+        entry(names.expense, true, "<VATEXPAMOUNT>-100.00</VATEXPAMOUNT>") +
+        entry(names.bank, false, bankLine) +
+        "</VOUCHER>",
+    ),
+    { write: true },
+  );
+  // Only test names can appear in this message.
+  const refused = /<LINEERROR>([^<]*)/.exec(reply)?.[1];
+  if (refused) console.log(`      ${refused}`);
+  const found = await client.getVoucher(c, { requestId, date: day1 });
+  check("an entry with kept details can be edited", found?.voucher != null);
+  check(
+    "both lines are marked with reasons",
+    found?.lockedLines.length === 2 && found.lockedLines[1]!.reasons.length === 4,
+  );
+  if (found?.voucher == null) {
+    console.log(`      ${found?.unsupported.join(", ")}`);
+    return;
+  }
+  // Twice: a reconciliation date was lost on every other alter, so once proves little.
+  for (const narration of [`${P} kept one`, `${P} kept two`]) {
+    await client.alterVoucher(c, found.tallyId, { ...found.voucher, narration });
+  }
+  const after = await client.getVoucher(c, { requestId, date: day1 });
+  check(
+    "kept details survive two alters",
+    after?.narration === `${P} kept two` &&
+      Bun.deepEquals(after.lockedLines, found.lockedLines) &&
+      after.unsupported.length === 0,
+  );
+  await fails("moving its date is refused", "unsupported", () =>
+    client.alterVoucher(c, found.tallyId, { ...found.voucher!, date: day2 }),
+  );
+  await fails("changing the ledger its party names is refused", "unsupported", () =>
+    client.alterVoucher(c, found.tallyId, {
+      ...found.voucher!,
+      lines: found.voucher!.lines.map((l) =>
+        l.ledger === names.expense ? { ...l, ledger: names.other } : l,
+      ),
+    }),
+  );
+  await client.deleteVoucher(c, found.tallyId, { date: day1 });
+}
+
 /** Cross-checks on the company's own data. */
 async function reads(c: string): Promise<void> {
   const booksFrom = (await client.requireCompany(c)).booksFrom;
@@ -702,6 +783,7 @@ try {
     if (!process.argv.includes("--reads")) await writes(company);
     if (!process.argv.includes("--reads")) await more(company);
     if (!process.argv.includes("--reads")) await gstAndNames(company);
+    if (!process.argv.includes("--reads")) await keptDetails(company);
     await reads(company);
   }
 } catch (error) {

@@ -240,6 +240,80 @@ describe("GST rate details", () => {
   });
 });
 
+describe("other details that stay with their line", () => {
+  const entry = (bank: Record<string, string>, extra = "") => {
+    const made = fake.addVoucher({
+      date: "2025-04-01",
+      type: "Payment",
+      lines: [
+        { ledger: "Rent", amount: -100, extra },
+        { ledger: "HDFC Bank A/c", amount: 100, bank },
+      ],
+    });
+    return client.getVoucher(C, { tallyId: fake.guid(made.masterId) }).then((v) => v!);
+  };
+  const cheque = {
+    TRANSACTIONTYPE: "Cheque/DD",
+    PAYMENTFAVOURING: "Some Landlord",
+    CHEQUECROSSCOMMENT: "A/c Payee",
+    CASHDENOMINATION: "0-1-0",
+  };
+
+  test("are kept, with the reason for each line", async () => {
+    const found = await entry(cheque, "<VATEXPAMOUNT>-1.00</VATEXPAMOUNT>");
+    expect(found.unsupported).toEqual([]);
+    expect(found.lockedLines.map((l) => [l.line, l.ledger, l.reasons.toSorted()])).toEqual([
+      [0, "Rent", ["VAT details"]],
+      [
+        1,
+        "HDFC Bank A/c",
+        [
+          'a bank transaction of type "Cheque/DD"',
+          "a cheque crossing note",
+          "a payee name",
+          "cash denominations",
+        ],
+      ],
+    ]);
+    await client.alterVoucher(C, found.tallyId, { ...found.voucher!, narration: "x" });
+    expect(fake.vouchers[0]!.lines[1]!.bank).toMatchObject(cheque);
+    expect(fake.vouchers[0]!.lines[0]!.extra).toContain("<VATEXPAMOUNT>-1.00");
+  });
+
+  test("refuse a change of date or of the line, sending nothing", async () => {
+    const found = await entry(cheque);
+    const moved = { ...found.voucher!, date: "2025-04-02" };
+    const dated = await failure(client.alterVoucher(C, found.tallyId, moved));
+    expect([dated.code, dated.message.includes("date cannot be changed")]).toEqual([
+      "unsupported",
+      true,
+    ]);
+    const lines = found.voucher!.lines.map(({ bank: _, ...l }) => l);
+    const changed = client.alterVoucher(C, found.tallyId, { ...found.voucher!, lines });
+    expect((await failure(changed)).message).toContain("a payee name");
+    expect(fake.requests.some((r) => r.includes('ACTION="Alter"'))).toBe(false);
+  });
+
+  test("a bank party has to stay on the entry", async () => {
+    const found = await entry({ ...cheque, BANKPARTYNAME: "Rent" });
+    const lines = found.voucher!.lines.map((l) =>
+      l.ledger === "Rent" ? { ...l, ledger: "Sales" } : l,
+    );
+    const changed = client.alterVoucher(C, found.tallyId, { ...found.voucher!, lines });
+    expect((await failure(changed)).message).toContain("its party");
+    const outside = await entry({ ...cheque, BANKPARTYNAME: "Cash" });
+    expect([outside.voucher, outside.unsupported]).toEqual([null, ["a payee name"]]);
+  });
+
+  test("a reconciliation date or an untried bank type still blocks the entry", async () => {
+    const reconciled = await entry({ TRANSACTIONTYPE: "Cheque", BANKERSDATE: "20250402" });
+    expect(reconciled.unsupported).toEqual(["a bank reconciliation date"]);
+    const untried = await entry({ TRANSACTIONTYPE: "Something New" });
+    expect(untried.unsupported).toEqual(['a bank transaction of type "Something New"']);
+    expect([reconciled.voucher, untried.voucher]).toEqual([null, null]);
+  });
+});
+
 describe("mailing name and reading a ledger back", () => {
   const set = (mailingName: string) => {
     const ledger = fake.addLedger("Old", "Sundry Creditors");

@@ -193,7 +193,21 @@ export function voucherSummary(node: XmlNode): VoucherSummary {
   };
 }
 
-function bankDetails(node: XmlNode, problems: Set<string>): BankDetails {
+/** Bank transaction types the shared form has no word for, shown to be kept when sent back. */
+const KEPT_BANK_TYPES = new Set([
+  "Cheque/DD",
+  "Inter Bank Transfer",
+  "e-Fund Transfer",
+  "Same Bank Transfer",
+  "ECS",
+  "ATM",
+]);
+
+function bankDetails(
+  node: XmlNode,
+  problems: Set<string>,
+  lineOnly: Set<string> = problems,
+): BankDetails {
   const type = childText(node, "TRANSACTIONTYPE");
   const mode = childText(node, "TRANSFERMODE").toLowerCase();
   let transactionType: BankDetails["transactionType"] = "other";
@@ -205,7 +219,11 @@ function bankDetails(node: XmlNode, problems: Set<string>): BankDetails {
     (mode === "neft" || mode === "rtgs" || mode === "imps")
   ) {
     transactionType = mode;
-  } else if (type !== "Others") problems.add(`a bank transaction of type "${type}"`);
+  } else if (type !== "Others") {
+    // "Inter Bank Transfer" was only tried without a mode, not with one we do not know.
+    const kept = KEPT_BANK_TYPES.has(type) && (type !== "Inter Bank Transfer" || mode === "");
+    (kept ? lineOnly : problems).add(`a bank transaction of type "${type}"`);
+  }
   const details: BankDetails = { transactionType };
   const number = childText(node, "INSTRUMENTNUMBER");
   const date = isoDate(childText(node, "INSTRUMENTDATE"));
@@ -282,22 +300,43 @@ const UNSUPPORTED_FLAGS: Record<string, string> = {
 const UNSUPPORTED_VALUES: Record<string, string> = {
   BANKERSDATE: "a bank reconciliation date",
   REFERENCEDATE: "a reference date",
+};
+
+/** Kept when their line is sent back unchanged. */
+const KEPT_VALUES: Record<string, string> = {
   CHEQUECROSSCOMMENT: "a cheque crossing note",
   CASHDENOMINATION: "cash denominations",
 };
 
-function findUnsupported(node: XmlNode, ledgers: Set<string>, problems: Set<string>): void {
+/**
+ * Adds to `problems` what stops the voucher being altered. Inside a ledger line, what was shown to
+ * survive being sent back unchanged goes to that line's set in `locked` instead.
+ */
+function findUnsupported(
+  node: XmlNode,
+  ledgers: Set<string>,
+  problems: Set<string>,
+  locked: Map<XmlNode, Set<string>>,
+  line?: Set<string>,
+): void {
+  const keep = line ?? problems;
   for (const c of node.children) {
     if (hasContent(c)) {
       if (SYSTEM_LISTS.has(c.name)) continue;
-      // Kept by sending the line back as Tally wrote it; see `alterVoucher`.
-      const kept = c.name === "RATEDETAILS.LIST" && node.name === "ALLLEDGERENTRIES.LIST";
-      if (!SAFE_LISTS.has(c.name) && !kept) {
+      const rates = c.name === "RATEDETAILS.LIST" && node.name === "ALLLEDGERENTRIES.LIST";
+      if (rates) keep.add("GST rate details");
+      else if (!SAFE_LISTS.has(c.name)) {
         const known = LIST_NAMES[c.name];
         if (c.name.includes("UDF")) problems.add("custom fields");
         else problems.add(known ?? `details this app does not know (${c.name})`);
       }
-      findUnsupported(c, ledgers, problems);
+      findUnsupported(
+        c,
+        ledgers,
+        problems,
+        locked,
+        c.name === "ALLLEDGERENTRIES.LIST" ? locked.get(c) : line,
+      );
       continue;
     }
     if (c.text === "") continue;
@@ -305,12 +344,15 @@ function findUnsupported(node: XmlNode, ledgers: Set<string>, problems: Set<stri
     if (flag && c.text === "Yes") problems.add(flag);
     const value = UNSUPPORTED_VALUES[c.name];
     if (value) problems.add(value);
-    if (c.name === "VATEXPAMOUNT" && signedPaise(c.text) !== 0) problems.add("VAT details");
+    const kept = KEPT_VALUES[c.name];
+    if (kept) keep.add(kept);
+    if (c.name === "VATEXPAMOUNT" && signedPaise(c.text) !== 0) keep.add("VAT details");
     if (c.name === "AMOUNT" && c.text.includes("@")) problems.add("a foreign currency amount");
-    if (
-      (c.name === "PAYMENTFAVOURING" || c.name === "BANKPARTYNAME") &&
-      !ledgers.has(c.text.toLowerCase())
-    ) {
+    if (c.name === "PAYMENTFAVOURING" && !ledgers.has(c.text.toLowerCase())) {
+      keep.add("a payee name");
+    }
+    // Tally would not import a test entry whose bank party was a ledger outside the voucher.
+    if (c.name === "BANKPARTYNAME" && !ledgers.has(c.text.toLowerCase())) {
       problems.add("a payee name");
     }
   }
@@ -326,6 +368,10 @@ const SHARED_TYPES: Record<string, string> = {
 export function voucherDetail(node: XmlNode): VoucherDetail {
   const summary = voucherSummary(node);
   const problems = new Set<string>();
+  // Only these lines can be sent back as they are.
+  const locked = new Map(
+    children(node, "ALLLEDGERENTRIES.LIST").map((entry) => [entry, new Set<string>()]),
+  );
   const lines = entryNodes(node).map((entry) => {
     const line: VoucherDetail["lines"][number] = {
       ledger: childText(entry, "LEDGERNAME"),
@@ -333,13 +379,13 @@ export function voucherDetail(node: XmlNode): VoucherDetail {
     };
     const bank = children(entry, "BANKALLOCATIONS.LIST").filter(hasContent);
     if (bank.length > 1) problems.add("more than one bank transaction on a line");
-    if (bank[0]) line.bank = bankDetails(bank[0], problems);
+    if (bank[0]) line.bank = bankDetails(bank[0], problems, locked.get(entry));
     const bills = children(entry, "BILLALLOCATIONS.LIST").filter(hasContent);
     if (bills.length > 0) line.bills = bills.map((b) => billReference(b, summary.date, problems));
     return line;
   });
 
-  findUnsupported(node, new Set(lines.map((l) => l.ledger.toLowerCase())), problems);
+  findUnsupported(node, new Set(lines.map((l) => l.ledger.toLowerCase())), problems, locked);
   const type = SHARED_TYPES[summary.voucherTypeName];
   if (!type) problems.add(`the voucher type "${summary.voucherTypeName}"`);
   const effective = isoDate(childText(node, "EFFECTIVEDATE"));
@@ -356,12 +402,18 @@ export function voucherDetail(node: XmlNode): VoucherDetail {
   if (!parsed.success && problems.size === 0) problems.add("values outside the supported limits");
 
   const remote = childText(node, "REMOTEGUID");
-  const lockedLedgers = entryNodes(node)
-    .filter((entry) => children(entry, "RATEDETAILS.LIST").some(hasContent))
-    .map((entry) => childText(entry, "LEDGERNAME"));
+  const lockedLines = entryNodes(node).flatMap((entry, at) => {
+    const reasons = [...(locked.get(entry) ?? [])];
+    if (reasons.length === 0) return [];
+    const ledger = lines[at]!.ledger;
+    const party = childText(child(entry, "BANKALLOCATIONS.LIST"), "BANKPARTYNAME");
+    const needsLedger = party !== "" && party.toLowerCase() !== ledger.toLowerCase();
+    return [{ line: at, ledger, reasons, ...(needsLedger ? { needsLedger: party } : {}) }];
+  });
   return {
     ...summary,
-    lockedLedgers,
+    lockedLines,
+    lockedLedgers: lockedLines.map((l) => l.ledger),
     remoteId: remote,
     lines,
     voucher: parsed.success && problems.size === 0 ? parsed.data : null,
