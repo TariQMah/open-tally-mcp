@@ -1,0 +1,42 @@
+# Builds and tests the unsigned release that `bun run release` signs. It publishes nothing.
+name: Release build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    # The version number is here: raising it is what makes a new release.
+    paths: [package.json]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      # For the signed statement of which commit and workflow made the files.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run fmt:check
+      - run: bun run lint
+      - run: bun run check
+      - run: bun test
+      - run: bun run build:exe
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release
+          path: |
+            dist/*.exe
+            dist/build-info.json
+          if-no-files-found: error

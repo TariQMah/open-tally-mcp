@@ -20,6 +20,8 @@ const FileSchema = z.object({
   subject: z.string(),
   product: z.string(),
   version: z.string(),
+  /** Needed for the signature to outlive the certificate. Checked when releasing. */
+  timestamped: z.boolean(),
 });
 export type PackageFile = z.infer<typeof FileSchema>;
 
@@ -53,7 +55,7 @@ $result = foreach ($item in $items) {
   $first = $stream.ReadByte(); $second = $stream.ReadByte()
   $stream.Dispose()
   $program = ($first -eq 77 -and $second -eq 90)
-  $status = ''; $subject = ''; $product = ''; $version = ''
+  $status = ''; $subject = ''; $product = ''; $version = ''; $timestamped = $false
   if ($program) {
     $signature = Get-AuthenticodeSignature -LiteralPath $file
     $status = [string]$signature.Status
@@ -61,12 +63,13 @@ $result = foreach ($item in $items) {
       $flags = [Security.Cryptography.X509Certificates.X500DistinguishedNameFlags]::UseNewLines
       $subject = $signature.SignerCertificate.SubjectName.Decode($flags)
     }
+    $timestamped = [bool]$signature.TimeStamperCertificate
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
     $product = ([string]$info.ProductName).Trim()
     $version = ([string]$info.FileVersion).Trim()
   }
   [pscustomobject]@{ path = $item[0].Replace('\\', '/'); program = $program; status = $status
-    subject = $subject; product = $product; version = $version }
+    subject = $subject; product = $product; version = $version; timestamped = $timestamped }
 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 ConvertTo-Json -Compress -InputObject @($result)

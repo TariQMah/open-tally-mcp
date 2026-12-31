@@ -1,11 +1,17 @@
 /**
  * Builds the Windows program twice: `dist/open-tally-mcp.exe` (normal) and
  * `dist/open-tally-mcp-aot.exe` (ahead-of-time compiled). Both embed the web page.
- * Run on Windows with `bun run build:exe`; AOT cannot cross-compile.
+ * Run on Windows with `bun run build:exe`; AOT cannot cross-compile. `--only aot` or `--only normal`
+ * builds one. `dist/build-info.json` records what was built, for the release command.
+ *
+ * `OTM_BUILD` (JSON, see apps/server/src/update/build.ts) makes a test build with another app id,
+ * folder and port, for trying the installer without touching a real installation.
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 
+import { RELEASE_BUILD } from "../apps/server/src/update/build.ts";
 import { version } from "../package.json";
 
 if (process.platform !== "win32") {
@@ -14,6 +20,8 @@ if (process.platform !== "win32") {
 }
 
 const root = join(import.meta.dir, "..");
+const { values } = parseArgs({ options: { only: { type: "string" } } });
+const flavor = process.env.OTM_BUILD;
 
 async function run(args: string[], cwd: string): Promise<void> {
   const child = Bun.spawn([process.execPath, ...args], {
@@ -42,18 +50,40 @@ const common = [
   "--windows-hide-console",
   "--windows-title=Open Tally MCP",
   "--windows-publisher=Madrecha Solutions Private Limited",
-  `--windows-version=${version}.0`,
+  // The updater compares this with the version on offer. Windows allows numbers only.
+  `--windows-version=${version.split(/[-+]/)[0]}.0`,
   "--windows-description=Open Tally MCP",
   "--windows-copyright=Copyright Madrecha Solutions Private Limited. AGPL-3.0.",
+  ...(flavor ? [`--define=OTM_BUILD=${JSON.stringify(JSON.parse(flavor))}`] : []),
 ];
 
 const builds = [
-  { name: "open-tally-mcp.exe", flags: ["--bytecode", "--format=esm"] },
-  { name: "open-tally-mcp-aot.exe", flags: ["--aot"] },
-];
+  { kind: "normal", name: "open-tally-mcp.exe", flags: ["--bytecode", "--format=esm"] },
+  { kind: "aot", name: "open-tally-mcp-aot.exe", flags: ["--aot"] },
+].filter((build) => !values.only || build.kind === values.only);
 
+const files: Record<string, string> = {};
 for (const { name, flags } of builds) {
   const outfile = join(root, "dist", name);
   await run([...common, ...flags, `--outfile=${outfile}`], root);
   console.log(`Built dist/${name} (${Math.round(statSync(outfile).size / 1_000_000)} MB)`);
+  const hash = new Bun.CryptoHasher("sha256").update(await Bun.file(outfile).arrayBuffer());
+  files[name] = hash.digest("hex");
 }
+
+const git = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root });
+await Bun.write(
+  join(root, "dist", "build-info.json"),
+  `${JSON.stringify(
+    {
+      version,
+      appId: { ...RELEASE_BUILD, ...(flavor ? JSON.parse(flavor) : {}) }.appId,
+      commit: git.success ? git.stdout.toString().trim() : "",
+      flavor: flavor ? "test" : "release",
+      bun: Bun.version,
+      files,
+    },
+    null,
+    2,
+  )}\n`,
+);

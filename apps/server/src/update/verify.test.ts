@@ -11,6 +11,7 @@ const program = (path: string, over: Partial<PackageFile> = {}): PackageFile => 
   subject: `CN=${SIGNER}\r\nO=${SIGNER}\r\nC=IN`,
   product: "Open Tally MCP",
   version: "1.2.0.0",
+  timestamped: true,
   ...over,
 });
 const plain = (path: string): PackageFile =>
