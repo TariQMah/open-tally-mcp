@@ -12,7 +12,7 @@ import {
   type VoucherType,
 } from "@otm/shared";
 
-import { TallyError } from "./errors.ts";
+import { TallyError, type NeedsCheck } from "./errors.ts";
 import { collectionItems, importResult, type ImportResult } from "./parse.ts";
 import { findLedger, remoteIdFor, TallyReader } from "./reader.ts";
 import { collectionRequest, importRequest } from "./requests.ts";
@@ -24,7 +24,7 @@ import type {
   WriteResult,
 } from "./types.ts";
 import { compactDate, namedDate, signedPaise, tallyAmount, toAmount } from "./values.ts";
-import { child, children, childText, escapeXml } from "./xml.ts";
+import { child, children, childText, escapeXml, type XmlNode } from "./xml.ts";
 
 const TYPE_NAMES: Record<VoucherType, string> = {
   journal: "Journal",
@@ -59,6 +59,8 @@ export interface ChangeOptions {
 
 export interface LedgerDetail extends LedgerInfo {
   ledger: Ledger;
+  /** Fields Tally holds a value for that `ledger` leaves out, in plain words. */
+  unsupported: string[];
 }
 
 export class TallyClient extends TallyReader {
@@ -148,12 +150,11 @@ export class TallyClient extends TallyReader {
     );
     if (result.created > 0) {
       // Tally did not find the entry and made a second one. Remove it.
-      await this.#import(
-        "Vouchers",
-        company,
-        `<VOUCHER ${byMasterId({ ...current, date: next.date, masterId: result.lastId })} ` +
-          'ACTION="Delete"></VOUCHER>',
-      );
+      await this.#removeStray(company, {
+        date: next.date,
+        masterId: result.lastId,
+        voucherTypeName: current.voucherTypeName,
+      });
       throw new TallyError(
         "changed",
         "The entry was changed in Tally while saving. Nothing was altered.",
@@ -192,6 +193,30 @@ export class TallyClient extends TallyReader {
     };
   }
 
+  /** Removes the second entry an alter made, or says what is left in Tally. */
+  async #removeStray(company: string, stray: NeedsCheck): Promise<void> {
+    let reason: string;
+    try {
+      const removed = await this.#import(
+        "Vouchers",
+        company,
+        `<VOUCHER ${byMasterId(stray)} ACTION="Delete"></VOUCHER>`,
+      );
+      if (removed.deleted === 1 && removed.errors + removed.exceptions === 0) return;
+      reason = removed.message;
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    throw new TallyError(
+      "changed",
+      "The entry was changed in Tally while saving. The original was not altered, but a second " +
+        `${stray.voucherTypeName} entry dated ${stray.date} (Tally number ${stray.masterId}) was ` +
+        `made and could not be removed. Check it in Tally and delete it. ${reason}`.trim(),
+      true,
+      stray,
+    );
+  }
+
   async #current(company: string, tallyId: string, options: ChangeOptions): Promise<VoucherDetail> {
     const current = await this.getVoucher(company, {
       tallyId,
@@ -226,22 +251,14 @@ export class TallyClient extends TallyReader {
   async getLedger(company: string, name: string): Promise<LedgerDetail | null> {
     const info = findLedger(await this.ledgers(company), name);
     if (!info) return null;
-    const xml = await this.transport.send(
-      collectionRequest({
-        type: "Ledger",
-        company,
-        fetch:
-          "NAME,ISBILLWISEON,BILLCREDITPERIOD,OPENINGBALANCE,LEDMAILINGDETAILS.*," +
-          "LEDGSTREGDETAILS.*",
-        filter: `$MasterID = ${info.masterId}`,
-      }),
-    );
-    const node = collectionItems(xml, "LEDGER")[0];
-    const mailing = children(node, "LEDMAILINGDETAILS.LIST").at(-1);
-    const gst = children(node, "LEDGSTREGDETAILS.LIST").at(-1);
+    const node = await this.#ledgerNode(company, info.masterId);
+    const mailing = inForce(children(node, "LEDMAILINGDETAILS.LIST"));
+    const gst = inForce(children(node, "LEDGSTREGDETAILS.LIST"));
     const gstType = childText(gst, "GSTREGISTRATIONTYPE");
     const opening = signedPaise(childText(node, "OPENINGBALANCE"));
-    const days = /^(\d+)\s*Days?$/i.exec(childText(node, "BILLCREDITPERIOD"))?.[1];
+    const creditPeriod = childText(node, "BILLCREDITPERIOD");
+    const days = /^(\d+)\s*Days?$/i.exec(creditPeriod)?.[1];
+    const registrationType = Object.entries(REGISTRATION).find(([, v]) => v === gstType)?.[0];
     const optional = {
       address: children(child(mailing, "ADDRESS.LIST"), "ADDRESS")
         .map((a) => a.text)
@@ -250,7 +267,7 @@ export class TallyClient extends TallyReader {
       country: childText(mailing, "COUNTRY"),
       pincode: childText(mailing, "PINCODE"),
       gstin: childText(gst, "GSTIN"),
-      registrationType: Object.entries(REGISTRATION).find(([, v]) => v === gstType)?.[0],
+      registrationType,
     };
     const raw = {
       name: info.name,
@@ -260,10 +277,14 @@ export class TallyClient extends TallyReader {
       ...(opening === 0 ? {} : { openingBalance: toAmount(opening) }),
       ...Object.fromEntries(Object.entries(optional).filter(([, v]) => v)),
     };
+    const unsupported = new Set<string>();
+    if (creditPeriod !== "" && days === undefined) unsupported.add("creditDays");
+    if (gstType !== "" && registrationType === undefined) unsupported.add("registrationType");
     // Old entries in Tally can hold a GSTIN or pincode our rules would refuse; leave those out.
     let parsed = LedgerSchema.safeParse(raw);
     if (!parsed.success) {
       const bad = new Set(parsed.error.issues.map((i) => String(i.path[0])));
+      for (const field of bad) unsupported.add(field);
       parsed = LedgerSchema.safeParse(
         Object.fromEntries(Object.entries(raw).filter(([k]) => !bad.has(k))),
       );
@@ -271,7 +292,22 @@ export class TallyClient extends TallyReader {
     if (!parsed.success) {
       throw new TallyError("unsupported", "This ledger holds values that cannot be read here.");
     }
-    return { ...info, ledger: parsed.data };
+    return { ...info, ledger: parsed.data, unsupported: [...unsupported].map(fieldLabel) };
+  }
+
+  /** The mailing and GST records of a ledger, every dated one. */
+  async #ledgerNode(company: string, masterId: number): Promise<XmlNode | undefined> {
+    const xml = await this.transport.send(
+      collectionRequest({
+        type: "Ledger",
+        company,
+        fetch:
+          "NAME,ISBILLWISEON,BILLCREDITPERIOD,OPENINGBALANCE,LEDMAILINGDETAILS.*," +
+          "LEDGSTREGDETAILS.*",
+        filter: `$MasterID = ${masterId}`,
+      }),
+    );
+    return collectionItems(xml, "LEDGER")[0];
   }
 
   async createLedger(company: string, input: Ledger): Promise<LedgerWriteResult> {
@@ -312,10 +348,12 @@ export class TallyClient extends TallyReader {
       throw new TallyError("already_exists", `The ledger "${clash.name}" already exists.`);
     }
     await this.#requireGroup(company, ledger.group);
+    // Tally replaces a whole list of dated records with what is sent, so send back what is there.
+    const node = await this.#ledgerNode(company, current.masterId);
     const result = await this.#import(
       "All Masters",
       company,
-      ledgerXml("Alter", current.name, ledger, booksFrom),
+      ledgerXml("Alter", current.name, ledger, booksFrom, node, current.aliases),
     );
     if (result.errors + result.exceptions > 0 || result.altered !== 1) throw rejected(result);
     return this.#savedLedger(company, ledger.name, "Ledger changed in Tally.");
@@ -473,12 +511,14 @@ function ledgerXml(
   currentName: string,
   ledger: Ledger,
   booksFrom: string,
+  existing?: XmlNode,
+  aliases: readonly string[] = [],
 ): string {
-  const from = tag("APPLICABLEFROM", compactDate(booksFrom));
   const { address, state, country, pincode, gstin, registrationType } = ledger;
+  const names = [ledger.name, ...aliases.filter((a) => a !== ledger.name)];
   let xml =
     `<LEDGER NAME="${escapeXml(currentName)}" ACTION="${action}">` +
-    `<NAME.LIST>${tag("NAME", ledger.name)}</NAME.LIST>` +
+    `<NAME.LIST>${names.map((n) => tag("NAME", n)).join("")}</NAME.LIST>` +
     // "Primary" is how Tally's own top-level ledger reads back; it is not a group to set.
     tag("PARENT", ledger.group);
   if (ledger.openingBalance) {
@@ -490,31 +530,92 @@ function ledgerXml(
     xml += tag("BILLCREDITPERIOD", `${ledger.creditDays} Days`);
   }
   if ([address, state, country, pincode].some((v) => v !== undefined)) {
-    xml +=
-      "<LEDMAILINGDETAILS.LIST>" +
-      from +
-      tag("MAILINGNAME", ledger.name) +
-      (address === undefined
-        ? ""
-        : `<ADDRESS.LIST TYPE="String">${address
-            .split(/\r?\n/)
-            .map((line) => tag("ADDRESS", line))
-            .join("")}</ADDRESS.LIST>`) +
-      (state === undefined ? "" : tag("STATE", state)) +
-      (country === undefined ? "" : tag("COUNTRY", country)) +
-      (pincode === undefined ? "" : tag("PINCODE", pincode)) +
-      "</LEDMAILINGDETAILS.LIST>";
+    const changes: Record<string, string> = {
+      MAILINGNAME: tag("MAILINGNAME", ledger.name),
+      ...(address === undefined
+        ? {}
+        : {
+            "ADDRESS.LIST": `<ADDRESS.LIST TYPE="String">${address
+              .split(/\r?\n/)
+              .map((line) => tag("ADDRESS", line))
+              .join("")}</ADDRESS.LIST>`,
+          }),
+      ...(state === undefined ? {} : { STATE: tag("STATE", state) }),
+      ...(country === undefined ? {} : { COUNTRY: tag("COUNTRY", country) }),
+      ...(pincode === undefined ? {} : { PINCODE: tag("PINCODE", pincode) }),
+    };
+    xml += datedRecords("LEDMAILINGDETAILS.LIST", existing, booksFrom, changes);
   }
   if (gstin !== undefined || registrationType !== undefined) {
-    xml +=
-      "<LEDGSTREGDETAILS.LIST>" +
-      from +
-      tag("GSTREGISTRATIONTYPE", REGISTRATION[registrationType ?? "regular"]) +
-      (gstin === undefined ? "" : tag("GSTIN", gstin)) +
-      "</LEDGSTREGDETAILS.LIST>";
+    const changes: Record<string, string> = {
+      ...(registrationType === undefined
+        ? {}
+        : { GSTREGISTRATIONTYPE: tag("GSTREGISTRATIONTYPE", REGISTRATION[registrationType]) }),
+      ...(gstin === undefined ? {} : { GSTIN: tag("GSTIN", gstin) }),
+    };
+    // A new record needs a type; an existing one keeps its own.
+    xml += datedRecords("LEDGSTREGDETAILS.LIST", existing, booksFrom, changes, {
+      GSTREGISTRATIONTYPE: tag("GSTREGISTRATIONTYPE", REGISTRATION.regular),
+    });
   }
   return `${xml}</LEDGER>`;
 }
+
+/** The record that applies today: the newest one not dated later, else the first. */
+function inForce(records: XmlNode[]): XmlNode | undefined {
+  const today = compactDate(new Date().toISOString().slice(0, 10));
+  const sorted = records.toSorted((a, b) =>
+    childText(a, "APPLICABLEFROM").localeCompare(childText(b, "APPLICABLEFROM")),
+  );
+  return sorted.findLast((r) => childText(r, "APPLICABLEFROM") <= today) ?? sorted[0];
+}
+
+/** Every dated record of one kind, with `changes` made to the one in force. */
+function datedRecords(
+  listName: string,
+  existing: XmlNode | undefined,
+  booksFrom: string,
+  changes: Record<string, string>,
+  defaults: Record<string, string> = {},
+): string {
+  const records = children(existing, listName).filter(hasValue);
+  const current = inForce(records);
+  const build = (record: XmlNode | undefined): string => {
+    const own = (record?.children ?? []).filter(hasValue);
+    const has = new Set(own.map((c) => c.name));
+    const changed = record === current ? changes : {};
+    const added = Object.entries(record === current ? { ...defaults, ...changes } : {})
+      .filter(([name]) => !has.has(name))
+      .map(([, value]) => value);
+    const kept = own.map((c) => changed[c.name] ?? render(c));
+    const from = record ? "" : tag("APPLICABLEFROM", compactDate(booksFrom));
+    return `<${listName}>${from}${kept.join("")}${added.join("")}</${listName}>`;
+  };
+  return current ? records.map(build).join("") : build(undefined);
+}
+
+function hasValue(node: XmlNode): boolean {
+  return node.children.length > 0 ? node.children.some(hasValue) : node.text.trim() !== "";
+}
+
+function render(node: XmlNode): string {
+  const attrs = Object.entries(node.attrs)
+    .map(([name, value]) => ` ${name}="${escapeXml(value)}"`)
+    .join("");
+  const inner =
+    node.children.length > 0
+      ? node.children.filter(hasValue).map(render).join("")
+      : escapeXml(node.text);
+  return `<${node.name}${attrs}>${inner}</${node.name}>`;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  gstin: "GSTIN",
+  pincode: "pincode",
+  registrationType: "GST registration type",
+  creditDays: "credit period",
+};
+const fieldLabel = (field: string): string => FIELD_LABELS[field] ?? field;
 
 function written(
   saved: VoucherDetail,
@@ -542,18 +643,68 @@ function unconfirmed(): TallyError {
   );
 }
 
-/** Compares what Tally now holds with what was asked for. */
+/**
+ * Compares what Tally now holds with what was asked for. Only what was sent is compared: Tally
+ * fills in some things itself.
+ */
 function confirm(saved: VoucherDetail, wanted: Voucher): void {
-  const key = (lines: { ledger: string; side: string; amountPaise: number }[]): string =>
-    lines
-      .map((l) => `${l.ledger}\n${l.side}\n${l.amountPaise}`)
-      .toSorted()
-      .join("\n\n");
-  if (saved.date !== wanted.date || key(saved.lines) !== key(wanted.lines)) {
-    throw new TallyError(
-      "tally_exception",
-      "Tally saved the entry differently from what was asked. Check it in Tally.",
-      true,
-    );
+  const differs: string[] = [];
+  const text = (value: string | undefined): string => (value ?? "").replaceAll("\r", "").trim();
+  if (saved.date !== wanted.date) differs.push("the date");
+  if (text(saved.narration) !== text(wanted.narration)) differs.push("the narration");
+  if (text(saved.reference) !== text(wanted.reference)) differs.push("the reference");
+  if (wanted.voucherNumber && text(saved.voucherNumber) !== text(wanted.voucherNumber)) {
+    // Tally numbers the entry itself when the voucher type is set to automatic.
+    differs.push("the voucher number");
   }
+
+  const left = [...saved.lines];
+  for (const line of wanted.lines) {
+    const same = left.filter(
+      (l) => l.ledger === line.ledger && l.side === line.side && l.amountPaise === line.amountPaise,
+    );
+    if (same.length === 0) {
+      differs.push("the ledger lines");
+      break;
+    }
+    const bank = line.bank;
+    const bankMatches = (l: VoucherLine | VoucherDetail["lines"][number]): boolean =>
+      !bank ||
+      (l.bank?.transactionType === bank.transactionType &&
+        text(l.bank.instrumentNumber) === text(bank.instrumentNumber) &&
+        l.bank.instrumentDate === (bank.instrumentDate ?? wanted.date) &&
+        text(l.bank.bankName) === text(bank.bankName));
+    const bills = line.bills;
+    const billKey = (b: NonNullable<VoucherLine["bills"]>[number], due: boolean): string =>
+      `${b.type}\n${text(b.name)}\n${b.amountPaise}\n${due ? (b.dueDate ?? "") : ""}`;
+    const billsMatch = (l: VoucherDetail["lines"][number]): boolean => {
+      if (!bills || bills.length === 0) return true;
+      const held = l.bills ?? [];
+      if (held.length !== bills.length) return false;
+      const unused = [...held];
+      return bills.every((b) => {
+        const at = unused.findIndex(
+          (h) =>
+            billKey(h, b.dueDate !== undefined) === billKey(b, b.dueDate !== undefined) ||
+            // Tally keeps no name for an "on account" amount.
+            (b.type === "on_account" && h.type === b.type && h.amountPaise === b.amountPaise),
+        );
+        if (at < 0) return false;
+        unused.splice(at, 1);
+        return true;
+      });
+    };
+    const found = same.find((l) => bankMatches(l) && billsMatch(l));
+    if (!found) differs.push(same.some(bankMatches) ? "the bill details" : "the bank details");
+    left.splice(left.indexOf(found ?? same[0]!), 1);
+  }
+  if (left.length > 0 && !differs.includes("the ledger lines")) differs.push("the ledger lines");
+  if (differs.length === 0) return;
+  throw new TallyError(
+    "tally_exception",
+    `Tally saved the entry differently from what was asked (${[...new Set(differs)].join(", ")}). ` +
+      "Check it in Tally.",
+    true,
+    { voucherTypeName: saved.voucherTypeName, date: saved.date, masterId: saved.masterId },
+  );
 }

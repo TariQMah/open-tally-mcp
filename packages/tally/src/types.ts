@@ -132,12 +132,31 @@ export interface VoucherSearch {
   maxPaise?: Paise;
   /** Looked for in narration, number, reference and ledger names. */
   text?: string;
-  /** Default 50. */
+  /** Default 50. Reading stops once `offset + limit` matches are found. */
   limit?: number;
   offset?: number;
+  /** Read the whole period even after the page is full, so `total` covers all of it. */
+  allMatches?: boolean;
 }
 
-export interface VoucherSearchResult {
+/** How a long read is bounded. It stops between chunks, never in the middle of one. */
+export interface ReadOptions {
+  /** How long the whole operation may take. Default 45 seconds. */
+  deadlineMs?: number;
+  signal?: AbortSignal;
+}
+
+export type StoppedBy = "limit" | "deadline" | "aborted";
+
+export interface Completeness {
+  /** `false`: the entries and totals cover only `covered`, and must be shown as partial. */
+  complete: boolean;
+  /** The dates actually read; `null` if none were. */
+  covered: { from: string; to: string } | null;
+  stoppedBy?: StoppedBy;
+}
+
+export interface VoucherSearchResult extends Completeness {
   vouchers: VoucherSummary[];
   /** Matches before `limit`. */
   total: number;
@@ -157,7 +176,7 @@ export interface StatementEntry {
   balance: Amount;
 }
 
-export interface LedgerStatement {
+export interface LedgerStatement extends Completeness {
   ledger: string;
   from: string;
   to: string;
@@ -165,8 +184,9 @@ export interface LedgerStatement {
   entries: StatementEntry[];
   totalDebitPaise: Paise;
   totalCreditPaise: Paise;
+  /** At `covered.to` when the statement is partial. */
   closing: Amount;
-  /** Whether Tally's own closing balance agrees; `null` when Tally cannot show it for `to`. */
+  /** Whether Tally's own closing balance agrees; `null` when it cannot be checked. */
   matchesTally: boolean | null;
 }
 
@@ -188,7 +208,10 @@ export interface Outstanding {
   kind: "receivable" | "payable";
   asOf: string;
   bills: OutstandingBill[];
-  /** Net of the bills, counted positive on the report's side. */
+  /**
+   * Net of the bills, counted positive on the report's side. Bills are chosen by the party's group,
+   * so an advance is counted against it; Tally's own reports file it under the other one.
+   */
   totalPaise: Paise;
   buckets: Record<AgeBucket, Paise>;
   /** Party balances that are not held against any bill, on the same sign rule. */
@@ -212,4 +235,20 @@ export interface VoucherWriteResult extends WriteResult {
 
 export interface LedgerWriteResult extends WriteResult {
   name: string;
+}
+
+export interface StockLine {
+  name: string;
+  /** As Tally writes it, with the unit; empty when Tally gives none. */
+  quantity: string;
+  rate: string;
+  valuePaise: Paise;
+}
+
+export interface StockSummary {
+  from: string;
+  to: string;
+  /** Closing stock, one line per stock group or item at the top level. */
+  lines: StockLine[];
+  totalPaise: Paise;
 }

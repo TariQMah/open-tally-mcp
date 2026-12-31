@@ -1,4 +1,5 @@
 /** Everything that only reads from Tally. */
+import { addMonths, Budget, monthStart, readInChunks } from "./chunks.ts";
 import { TallyError } from "./errors.ts";
 import { rank } from "./fuzzy.ts";
 import {
@@ -7,13 +8,21 @@ import {
   groupInfo,
   ledgerInfo,
   reportLines,
+  reportVouchers,
+  stockLines,
   voucherDetail,
-  voucherSummary,
 } from "./parse.ts";
-import { collectionRequest, periodRequest, reportRequest } from "./requests.ts";
+import {
+  collectionRequest,
+  periodRequest,
+  reportRequest,
+  voucherReportRequest,
+} from "./requests.ts";
 import { TallyTransport, type TransportOptions } from "./transport.ts";
 import type {
   AgeBucket,
+  CompanyInfo,
+  Completeness,
   GroupInfo,
   LedgerInfo,
   LedgerStatement,
@@ -21,8 +30,10 @@ import type {
   MasterMatch,
   Outstanding,
   OutstandingBill,
+  ReadOptions,
   Report,
   StatementEntry,
+  StockSummary,
   TallyStatus,
   TrialBalance,
   VoucherDetail,
@@ -41,9 +52,6 @@ export interface Period {
 
 /** Later than any entry, and a day Education mode accepts. */
 const END_OF_TIME = "2099-12-31";
-const SUMMARY_FIELDS =
-  "DATE,GUID,MASTERID,ALTERID,VOUCHERTYPENAME,VOUCHERNUMBER,PARTYLEDGERNAME,NARRATION,REFERENCE," +
-  "ISCANCELLED,ISOPTIONAL,ALLLEDGERENTRIES.LEDGERNAME,ALLLEDGERENTRIES.AMOUNT";
 const FULL_FIELDS = "*,ALLLEDGERENTRIES.*,ALLINVENTORYENTRIES.*";
 const LEDGER_FIELDS = "NAME,PARENT,GUID,MASTERID,ALTERID,OPENINGBALANCE,CLOSINGBALANCE";
 const TALLY_ID = /^[0-9a-fA-F-]{8,80}$/;
@@ -55,12 +63,6 @@ export function remoteIdFor(requestId: string): string {
     throw new TallyError("invalid", "A request id is 8 to 64 letters, digits or hyphens.");
   }
   return `otm-${requestId}`;
-}
-
-const monthStart = (date: string): string => `${date.slice(0, 7)}-01`;
-function nextMonthStart(date: string): string {
-  const [year = 0, month = 0] = date.split("-").map(Number);
-  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
 }
 
 /**
@@ -223,6 +225,16 @@ export class TallyReader {
     return this.#report("Balance Sheet", company, period);
   }
 
+  /** Closing stock from Tally's own Stock Summary. */
+  async stockSummary(company: string, period: Period): Promise<StockSummary> {
+    await this.requireCompany(company);
+    await this.requireDates(company, period);
+    const xml = await this.transport.send(reportRequest("Stock Summary", { company, ...period }));
+    const lines = stockLines(xml);
+    const totalPaise = lines.reduce((sum, l) => sum + l.valuePaise, 0);
+    return { from: period.from, to: period.to, lines, totalPaise };
+  }
+
   async #report(name: string, company: string, period: Period): Promise<Report> {
     await this.requireCompany(company);
     await this.requireDates(company, period);
@@ -230,65 +242,105 @@ export class TallyReader {
     return { ...period, lines: reportLines(xml) };
   }
 
-  /** Vouchers dated `from` to `to`, oldest first. */
+  /**
+   * Gives `take` the vouchers dated `from` to `to`, oldest first, a chunk at a time, until it
+   * returns `true` or the budget runs out.
+   */
   async #vouchers(
-    company: string,
+    company: CompanyInfo,
     period: Period,
-    fields: string,
+    budget: Budget,
+    take: (vouchers: VoucherSummary[]) => boolean,
     extra?: string,
-  ): Promise<VoucherSummary[]> {
+  ): Promise<Completeness> {
+    const books = monthStart(company.booksFrom);
+    const from = period.from > books ? period.from : books;
+    if (from > period.to) return { complete: true, covered: { ...period } };
     const date = '$$PyrlYYYYMMDDFormat:$Date:""';
-    const range = `${date} >= "${compactDate(period.from)}" AND ${date} <= "${compactDate(period.to)}"`;
-    const xml = await this.transport.send(
-      collectionRequest({
-        type: "Voucher",
-        fetch: fields,
-        company,
-        // Whole months, because Education mode ignores other days. The filter does the rest.
-        from: monthStart(period.from),
-        to: nextMonthStart(period.to),
-        filter: extra === undefined ? range : `${range} AND ${extra}`,
-      }),
+    const result = await readInChunks(
+      {
+        from,
+        to: period.to,
+        lastEntry: company.lastEntry,
+        order: "oldestFirst",
+        firstMonths: 1,
+        maxMonths: 12,
+      },
+      budget,
+      async (chunk) => {
+        const range =
+          `${date} >= "${compactDate(chunk.from)}" AND ` + `${date} <= "${compactDate(chunk.to)}"`;
+        const xml = await this.transport.send(
+          voucherReportRequest({
+            company: company.name,
+            ...chunk.period,
+            filter: extra === undefined ? range : `${range} AND ${extra}`,
+          }),
+        );
+        return take(
+          reportVouchers(xml)
+            .filter((v) => v.date >= chunk.from && v.date <= chunk.to)
+            .toSorted((a, b) => a.date.localeCompare(b.date) || a.masterId - b.masterId),
+        );
+      },
     );
-    return collectionItems(xml, "VOUCHER")
-      .map(voucherSummary)
-      .filter((v) => v.date >= period.from && v.date <= period.to)
-      .toSorted((a, b) => a.date.localeCompare(b.date) || a.masterId - b.masterId);
+    // Before the books began there is nothing to miss.
+    if (result.covered?.from === from) result.covered.from = period.from;
+    return result;
   }
 
-  async searchVouchers(company: string, search: VoucherSearch): Promise<VoucherSearchResult> {
-    await this.requireCompany(company);
+  async searchVouchers(
+    company: string,
+    search: VoucherSearch,
+    options: ReadOptions = {},
+  ): Promise<VoucherSearchResult> {
+    const budget = new Budget(options);
+    const info = await this.requireCompany(company);
     const { voucherType, ledger, text, minPaise, maxPaise } = search;
     const wantedLedger = ledger === undefined ? undefined : loose(ledger);
     const wantedText = text?.toLowerCase();
-    const found = (
-      await this.#vouchers(
-        company,
-        { from: search.from, to: search.to },
-        SUMMARY_FIELDS,
-        voucherType === undefined ? undefined : `$VoucherTypeName = ${tdlString(voucherType)}`,
-      )
-    ).filter(
-      (v) =>
-        (minPaise === undefined || v.totalPaise >= minPaise) &&
-        (maxPaise === undefined || v.totalPaise <= maxPaise) &&
-        (wantedLedger === undefined || v.lines.some((l) => loose(l.ledger) === wantedLedger)) &&
-        (wantedText === undefined ||
-          [v.narration, v.voucherNumber, v.reference, ...v.lines.map((l) => l.ledger)].some((s) =>
-            s.toLowerCase().includes(wantedText),
-          )),
-    );
     const offset = search.offset ?? 0;
-    return {
-      vouchers: found.slice(offset, offset + (search.limit ?? 50)),
-      total: found.length,
-      totalPaise: found.reduce((sum, v) => sum + v.totalPaise, 0),
-    };
+    const limit = search.limit ?? 50;
+    const found: VoucherSummary[] = [];
+    let total = 0;
+    let totalPaise = 0;
+    const completeness = await this.#vouchers(
+      info,
+      { from: search.from, to: search.to },
+      budget,
+      (vouchers) => {
+        for (const v of vouchers) {
+          const wanted =
+            (minPaise === undefined || v.totalPaise >= minPaise) &&
+            (maxPaise === undefined || v.totalPaise <= maxPaise) &&
+            (wantedLedger === undefined || v.lines.some((l) => loose(l.ledger) === wantedLedger)) &&
+            (wantedText === undefined ||
+              [v.narration, v.voucherNumber, v.reference, ...v.lines.map((l) => l.ledger)].some(
+                (s) => s.toLowerCase().includes(wantedText),
+              ));
+          if (!wanted) continue;
+          if (total >= offset && found.length < limit) found.push(v);
+          total++;
+          totalPaise += v.totalPaise;
+        }
+        return !search.allMatches && total >= offset + limit;
+      },
+      voucherType === undefined ? undefined : `$VoucherTypeName = ${tdlString(voucherType)}`,
+    );
+    return { vouchers: found, total, totalPaise, ...completeness };
   }
 
-  /** One voucher in full, or `null` if there is none. */
-  async getVoucher(company: string, ref: VoucherRef): Promise<VoucherDetail | null> {
-    const { booksFrom, lastEntry } = await this.requireCompany(company);
+  /**
+   * One voucher in full, or `null` if there is none. Throws `incomplete` if the deadline passed
+   * before all the books were searched.
+   */
+  async getVoucher(
+    company: string,
+    ref: VoucherRef,
+    options: ReadOptions = {},
+  ): Promise<VoucherDetail | null> {
+    const budget = new Budget(options);
+    const info = await this.requireCompany(company);
     let filter: string;
     if ("tallyId" in ref) {
       if (!TALLY_ID.test(ref.tallyId)) {
@@ -298,19 +350,44 @@ export class TallyReader {
     } else {
       filter = `$RemoteGUID = "${remoteIdFor(ref.requestId)}"`;
     }
-    // The month of the hint, then the last year of entries, then everything.
-    const periods: Period[] = [];
-    if (ref.date) periods.push({ from: monthStart(ref.date), to: nextMonthStart(ref.date) });
-    if (lastEntry) {
-      const yearBefore = `${Number(lastEntry.slice(0, 4)) - 1}${lastEntry.slice(4, 7)}-01`;
-      periods.push({ from: yearBefore, to: END_OF_TIME });
-    }
-    periods.push({ from: monthStart(booksFrom), to: END_OF_TIME });
-    for (const period of periods) {
-      const found = await this.findIn(company, period, filter);
+    if (ref.date) {
+      const month = { from: monthStart(ref.date), to: addMonths(ref.date, 1) };
+      const found = await this.findIn(company, month, filter);
       if (found) return found;
     }
-    return null;
+    // Find its date with a very small request, newest first, then read that month in full.
+    const newest = info.lastEntry > info.booksFrom ? info.lastEntry : info.booksFrom;
+    let date = "";
+    const searched = await readInChunks(
+      {
+        from: info.booksFrom,
+        to: newest,
+        lastEntry: newest,
+        order: "newestFirst",
+        firstMonths: 3,
+        maxMonths: 24,
+      },
+      budget,
+      async (chunk) => {
+        // The newest request has no end, in case an entry is dated later than Tally says.
+        const open = chunk.to >= newest;
+        const period = open ? { from: chunk.period.from, to: END_OF_TIME } : chunk.period;
+        const xml = await this.transport.send(
+          collectionRequest({ type: "Voucher", fetch: "DATE", company, ...period, filter }),
+        );
+        const node = collectionItems(xml, "VOUCHER")[0];
+        date = node ? isoDate(childText(node, "DATE")) : "";
+        return date !== "";
+      },
+    );
+    if (date !== "") {
+      return this.findIn(company, { from: monthStart(date), to: addMonths(date, 1) }, filter);
+    }
+    if (searched.complete) return null;
+    throw new TallyError(
+      "incomplete",
+      "Not all of the books could be searched in time. Give the date of the entry.",
+    );
   }
 
   protected async findIn(
@@ -330,10 +407,13 @@ export class TallyReader {
 
   async ledgerStatement(
     company: string,
-    query: Period & { ledger: string },
+    query: Period & { ledger: string; limit?: number },
+    options: ReadOptions = {},
   ): Promise<LedgerStatement> {
+    const budget = new Budget(options);
+    const info = await this.requireCompany(company);
     const start = monthStart(query.from);
-    const ledgers = await this.ledgers(company, { from: start, to: nextMonthStart(query.to) });
+    const ledgers = await this.ledgers(company, { from: start, to: addMonths(query.to, 1) });
     const ledger = findLedger(ledgers, query.ledger);
     if (!ledger) throw this.unknownLedger(query.ledger, ledgers);
 
@@ -343,8 +423,6 @@ export class TallyReader {
         .filter((t) => t.parent === "Memorandum" || t.parent === "Reversing Journal")
         .map((t) => t.name),
     );
-    const vouchers = await this.#vouchers(company, { from: start, to: query.to }, SUMMARY_FIELDS);
-
     const signed = (l: { side: string; amountPaise: number }): number =>
       l.side === "debit" ? -l.amountPaise : l.amountPaise;
     let balance = signed(ledger.opening);
@@ -352,31 +430,49 @@ export class TallyReader {
     const entries: StatementEntry[] = [];
     let totalDebitPaise = 0;
     let totalCreditPaise = 0;
-    for (const v of vouchers) {
-      if (v.cancelled || v.optional || offBooks.has(v.voucherTypeName)) continue;
-      const own = v.lines.filter((l) => l.ledger === ledger.name);
-      if (own.length === 0) continue;
-      const amount = own.reduce((sum, l) => sum + signed(l), 0);
-      balance += amount;
-      if (v.date < query.from) {
-        opening = balance;
-        continue;
+    const completeness = await this.#vouchers(
+      info,
+      { from: start, to: query.to },
+      budget,
+      (vouchers) => {
+        for (const v of vouchers) {
+          if (v.cancelled || v.optional || offBooks.has(v.voucherTypeName)) continue;
+          const own = v.lines.filter((l) => l.ledger === ledger.name);
+          if (own.length === 0) continue;
+          const amount = own.reduce((sum, l) => sum + signed(l), 0);
+          balance += amount;
+          if (v.date < query.from) {
+            opening = balance;
+            continue;
+          }
+          if (amount < 0) totalDebitPaise -= amount;
+          else totalCreditPaise += amount;
+          const { side, amountPaise } = toAmount(amount);
+          entries.push({
+            tallyId: v.tallyId,
+            date: v.date,
+            voucherTypeName: v.voucherTypeName,
+            voucherNumber: v.voucherNumber,
+            against: v.lines.filter((l) => l.ledger !== ledger.name).map((l) => l.ledger),
+            narration: v.narration,
+            side,
+            amountPaise,
+            balance: toAmount(balance),
+          });
+        }
+        return query.limit !== undefined && entries.length >= query.limit;
+      },
+    );
+    // Stopped before the statement's own dates: nothing in it can be shown.
+    if (!completeness.complete) {
+      if ((completeness.covered?.to ?? "") < query.from) {
+        throw new TallyError(
+          "incomplete",
+          "Tally took too long to reach the start of the statement. Ask for a shorter period.",
+        );
       }
-      if (amount < 0) totalDebitPaise -= amount;
-      else totalCreditPaise += amount;
-      const { side, amountPaise } = toAmount(amount);
-      entries.push({
-        tallyId: v.tallyId,
-        date: v.date,
-        voucherTypeName: v.voucherTypeName,
-        voucherNumber: v.voucherNumber,
-        against: v.lines.filter((l) => l.ledger !== ledger.name).map((l) => l.ledger),
-        narration: v.narration,
-        side,
-        amountPaise,
-        balance: toAmount(balance),
-      });
     }
+    if (completeness.covered) completeness.covered.from = query.from;
     return {
       ledger: ledger.name,
       from: query.from,
@@ -387,9 +483,10 @@ export class TallyReader {
       totalCreditPaise,
       closing: toAmount(balance),
       matchesTally:
-        ledger.group === ""
+        ledger.group === "" || !completeness.complete
           ? null
           : await this.#agrees(company, ledger.name, { from: start, to: query.to }, balance),
+      ...completeness,
     };
   }
 

@@ -13,7 +13,7 @@
 import type { Ledger, Voucher, VoucherLine } from "@otm/shared";
 
 import { collectionItems } from "../src/parse.ts";
-import { reportRequest, collectionRequest } from "../src/requests.ts";
+import { reportRequest, collectionRequest, importRequest } from "../src/requests.ts";
 import { TallyClient, TallyError, tdlString } from "../src/index.ts";
 import { child, childText, parseXml } from "../src/xml.ts";
 import { signedPaise } from "../src/values.ts";
@@ -99,6 +99,7 @@ async function cleanUp(): Promise<void> {
     to: day31,
     text: P,
     limit: 500,
+    allMatches: true,
   });
   // Entries that settle a bill go before the one that raised it.
   for (const v of vouchers.toReversed()) {
@@ -330,13 +331,137 @@ async function writes(c: string): Promise<void> {
   );
 }
 
+async function timed<T>(label: string, run: () => Promise<T>): Promise<T> {
+  const start = performance.now();
+  const result = await run();
+  console.log(`      ${label}: ${Math.round(performance.now() - start)} ms`);
+  return result;
+}
+
+/** Advance and on account amounts, dated ledger details, a stray copy, lookup without a date. */
+async function more(c: string): Promise<void> {
+  const party = `${P} Party Two`;
+  await noteLedger(party);
+  await client.createLedger(c, { name: party, group: "Sundry Debtors", billWise: true });
+  const lines: VoucherLine[] = [
+    { ledger: names.cash, side: "debit", amountPaise: 300 },
+    {
+      ledger: party,
+      side: "credit",
+      amountPaise: 300,
+      bills: [
+        { type: "advance", name: `${P}-A1`, amountPaise: 100 },
+        { type: "on_account", amountPaise: 200 },
+      ],
+    },
+  ];
+  const advance: Voucher = { type: "receipt", date: day2, narration: `${P} advance`, lines };
+  await noteVoucher(id("advance"), day2);
+  const made = await client.createVoucher(c, advance, { requestId: id("advance") });
+  check("advance and on account saved", made.saved.voucher !== null);
+  check(
+    "advance and on account read back",
+    Bun.deepEquals(made.saved.lines.find((l) => l.bills)?.bills, lines[1]!.bills),
+  );
+  if (!made.saved.voucher) console.log(`      ${made.saved.unsupported.join(", ")}`);
+  const again = await client.alterVoucher(c, made.tallyId, { ...advance, narration: `${P} x` });
+  check("advance receipt altered", again.saved.narration === `${P} x`);
+  const due = await client.outstanding(c, "receivable", day31);
+  const bills = due.bills.filter((b) => b.party === party);
+  console.log(
+    `      outstanding for that party: ${bills.length} bills ` +
+      `${bills.map((b) => `${b.amountPaise} ${b.side}`).join(", ")}, unbilled ` +
+      `${due.unbilled.find((u) => u.party === party)?.amountPaise ?? 0}`,
+  );
+
+  // Without a date the whole of the books is searched, in pieces.
+  const found = await timed("lookup without a date", () =>
+    client.getVoucher(c, { tallyId: made.tallyId }),
+  );
+  check("found without a date", found?.tallyId === made.tallyId);
+  const missing = await timed("lookup of a request never sent", () =>
+    client.getVoucher(c, { requestId: id("never-sent") }),
+  );
+  check("a request never sent is not found", missing === null);
+
+  // A wrong current date makes Tally add a second entry, which must be removed.
+  const real = client.transport.send;
+  client.transport.send = (xml, options) =>
+    real(
+      xml.includes('ACTION="Alter"')
+        ? xml.replace(/DATE="\d{8}" TAGNAME/, 'DATE="20251201" TAGNAME')
+        : xml,
+      options,
+    );
+  await fails("an entry that moved while saving is refused", "changed", () =>
+    client.alterVoucher(c, made.tallyId, { ...advance, narration: `${P} stray` }),
+  );
+  client.transport.send = real;
+  const copies = await client.searchVouchers(c, {
+    from: day1,
+    to: day31,
+    ledger: party,
+    allMatches: true,
+  });
+  check("no second copy is left", copies.total === 1);
+
+  const dated = `${P} Dated`;
+  const alias = `${P} Alias`;
+  await noteLedger(dated);
+  const record = (from: string, state: string) =>
+    `<LEDMAILINGDETAILS.LIST><APPLICABLEFROM>${from}</APPLICABLEFROM><STATE>${state}</STATE>` +
+    "<PINCODE>400001</PINCODE></LEDMAILINGDETAILS.LIST>";
+  await client.transport.send(
+    importRequest(
+      "All Masters",
+      c,
+      `<LEDGER NAME="${dated}" ACTION="Create"><NAME.LIST><NAME>${dated}</NAME>` +
+        `<NAME>${alias}</NAME></NAME.LIST><PARENT>Sundry Creditors</PARENT>` +
+        record("20040401", "Gujarat") +
+        record("20250401", "Maharashtra") +
+        "<LEDGSTREGDETAILS.LIST><APPLICABLEFROM>20250401</APPLICABLEFROM>" +
+        "<GSTREGISTRATIONTYPE>Composition</GSTREGISTRATIONTYPE></LEDGSTREGDETAILS.LIST></LEDGER>",
+    ),
+    { write: true },
+  );
+  check(
+    "the latest record is read",
+    (await client.getLedger(c, dated))?.ledger.state === "Maharashtra",
+  );
+  await client.alterLedger(c, dated, {
+    name: dated,
+    group: "Sundry Creditors",
+    pincode: "411001",
+    gstin: "27ABCDE1234F1Z5",
+  });
+  const after = await client.getLedger(c, dated);
+  check(
+    "the record in force is changed and keeps its other fields",
+    after?.ledger.state === "Maharashtra" && after.ledger.pincode === "411001",
+  );
+  check(
+    "a composition ledger stays composition",
+    after?.ledger.registrationType === "composition" && after.ledger.gstin !== undefined,
+  );
+  check("the alias stays", after?.aliases.includes(alias) === true);
+  const raw = await client.transport.send(
+    collectionRequest({
+      type: "Ledger",
+      company: c,
+      fetch: "NAME,LEDMAILINGDETAILS.*",
+      filter: `$Name = ${tdlString(dated)}`,
+    }),
+  );
+  check("the older record stays", raw.includes(">Gujarat<"));
+}
+
 /** Cross-checks on the company's own data. */
 async function reads(c: string): Promise<void> {
   const booksFrom = (await client.requireCompany(c)).booksFrom;
   const period = { from: "2025-04-01", to: day31 };
   check("books start before the test period", booksFrom <= period.from);
 
-  const trial = await client.trialBalance(c, period);
+  const trial = await timed("trial balance", () => client.trialBalance(c, period));
   console.log(`      trial balance: ${trial.rows.length} ledgers`);
   check("trial balance debits equal credits", trial.differencePaise === 0);
 
@@ -394,18 +519,54 @@ async function reads(c: string): Promise<void> {
     agree === sample.length,
   );
 
+  for (const [from, to] of [
+    [period.from, period.to],
+    ["2025-04-01", "2025-05-31"],
+  ] as const) {
+    const stock = await timed("stock summary", () => client.stockSummary(c, { from, to }));
+    const own = await client.transport.send(
+      collectionRequest({
+        type: "StockItem",
+        fetch: "NAME,CLOSINGVALUE",
+        company: c,
+        from,
+        to,
+      }),
+    );
+    const items = collectionItems(own, "STOCKITEM").reduce(
+      (sum, node) => sum - signedPaise(childText(node, "CLOSINGVALUE")),
+      0,
+    );
+    console.log(`      stock summary: ${stock.lines.length} lines`);
+    check("stock summary adds up to the items' closing values", stock.totalPaise === items);
+    check("stock held is counted positive", stock.totalPaise >= 0);
+  }
+
+  // All of the books at once: balances and bills are kept by Tally, not added up from vouchers.
+  await timed("ledger balances over all the books", () =>
+    client.ledgers(c, { from: booksFrom, to: day31 }),
+  );
+
+  // Tally files a bill by its sign, whoever the party is: an advance from a customer is listed
+  // under Bills Payable. So the two of ours together are compared, debit and credit apart.
+  const bills: number[] = [];
   for (const kind of ["receivable", "payable"] as const) {
-    const o = await client.outstanding(c, kind, day31);
+    const o = await timed(`outstanding ${kind}`, () => client.outstanding(c, kind, day31));
     console.log(
       `      ${kind}: ${o.bills.length} bills, ${o.unbilled.length} parties with unbilled amounts`,
     );
-    const name = kind === "payable" ? "Bills Payable" : "Bills Receivable";
+    bills.push(...o.bills.map((b) => (b.side === "debit" ? -b.amountPaise : b.amountPaise)));
+  }
+  const sum = (values: number[]): number => values.reduce((total, v) => total + v, 0);
+  for (const [name, debit] of [
+    ["Bills Receivable", true],
+    ["Bills Payable", false],
+  ] as const) {
     const own = await client.transport.send(reportRequest(name, { company: c, ...period }));
     const amounts = [...own.matchAll(/<BILLCL>([^<]*)<\/BILLCL>/g)].map((m) => signedPaise(m[1]!));
-    const ours = o.bills.map((b) => (b.side === "debit" ? -b.amountPaise : b.amountPaise));
-    const sum = (values: number[]): number => values.reduce((total, v) => total + v, 0);
+    const ours = bills.filter((v) => v < 0 === debit);
     check(
-      `${kind} bills agree with Tally's own report`,
+      `our bills agree with Tally's ${name}`,
       amounts.length === ours.length && sum(amounts) === sum(ours),
     );
   }
@@ -441,7 +602,8 @@ try {
   await cleanUp();
   cleaning = false;
   if (!process.argv.includes("--clean")) {
-    await writes(company);
+    if (!process.argv.includes("--reads")) await writes(company);
+    if (!process.argv.includes("--reads")) await more(company);
     await reads(company);
   }
 } catch (error) {
@@ -462,7 +624,9 @@ try {
     from: "2025-04-01",
     to: day31,
     text: P,
+    allMatches: true,
   });
+  check("the fresh search covered the whole period", vouchers.complete);
   console.log(`      fresh search: ${vouchers.total} vouchers, ${left} ledgers with ${P}`);
   check("nothing with the OTM-TEST prefix remains", left === 0 && vouchers.total === 0);
 } catch (error) {

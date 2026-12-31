@@ -116,6 +116,8 @@ export class FakeTally {
   /** Failed imports, which Tally keeps apart from the books. */
   exceptions: { remoteId: string; name: string }[] = [];
   faults: Fault[] = [];
+  /** Closing stock; `value` in paise. */
+  stock: { name: string; quantity: string; rate: string; value: number }[] = [];
   requests: string[] = [];
   #masterId = 100;
   #alterId = 1000;
@@ -204,6 +206,9 @@ export class FakeTally {
     }
     const period = this.#period(variables);
     const id = childText(header, "ID");
+    const tdlMessage = child(child(child(body, "DESC"), "TDL"), "TDLMESSAGE");
+    if (id === "OtmVouchers") return this.#voucherReport(childText(tdlMessage, "SYSTEM"), period);
+    if (id === "Stock Summary") return this.#stockSummary();
     if (childText(header, "TYPE") === "Collection") {
       const tdl = child(child(child(body, "DESC"), "TDL"), "TDLMESSAGE");
       const type = childText(child(tdl, "COLLECTION"), "TYPE");
@@ -305,6 +310,34 @@ export class FakeTally {
       (from === undefined || date >= from) &&
       (to === undefined || date <= to)
     );
+  }
+
+  #voucherReport(filter: string, period: Range): string {
+    const rows = this.vouchers
+      .filter((v) => v.date >= period.from && v.date <= period.to && this.#matches(v, filter))
+      .map((v) => {
+        const lines = v.lines
+          .map((l) => `<E>${el("L", l.ledger)}${el("X", amountText(l.amount))}</E>`)
+          .join("");
+        return (
+          `<V>${el("D", compactDate(v.date))}${el("G", this.guid(v.masterId))}` +
+          `${el("M", v.masterId)}${el("A", v.alterId)}${el("T", v.type)}${el("N", v.number)}` +
+          `${el("P", v.lines[0]?.ledger ?? "")}${el("R", v.narration)}${el("F", v.reference)}` +
+          `<C>No</C><O>No</O>${lines}</V>`
+        );
+      });
+    return `<DATA>${rows.join("")}</DATA>`;
+  }
+
+  #stockSummary(): string {
+    const lines = this.stock.map(
+      (item) =>
+        `<DSPACCNAME>${el("DSPDISPNAME", item.name)}</DSPACCNAME><DSPSTKINFO><DSPSTKCL>` +
+        `${el("DSPCLQTY", item.quantity)}${el("DSPCLRATE", item.rate)}` +
+        `${el("DSPCLAMTA", item.value === 0 ? "" : amountText(-item.value))}` +
+        "</DSPSTKCL></DSPSTKINFO>",
+    );
+    return `<ENVELOPE>${lines.join("")}</ENVELOPE>`;
   }
 
   #ledgerXml(l: FakeLedger, period: Range): string {
@@ -570,10 +603,13 @@ export class FakeTally {
     ledger.group = group;
     const opening = childText(node, "OPENINGBALANCE");
     if (opening) ledger.opening = signedPaise(opening);
+    // As in Tally, a list of dated records replaces the whole list.
+    const sent = new Map<string, string>();
     for (const c of node.children) {
       if (["NAME.LIST", "PARENT", "OPENINGBALANCE"].includes(c.name)) continue;
-      ledger.fields[c.name] = render(c);
+      sent.set(c.name, (sent.get(c.name) ?? "") + render(c));
     }
+    for (const [key, value] of sent) ledger.fields[key] = value;
     return "";
   }
 }

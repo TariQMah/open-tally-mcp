@@ -2,7 +2,14 @@
 import { VoucherSchema, type BankDetails, type BillReference, type BillType } from "@otm/shared";
 
 import { TallyError } from "./errors.ts";
-import type { GroupInfo, LedgerInfo, ReportLine, VoucherDetail, VoucherSummary } from "./types.ts";
+import type {
+  GroupInfo,
+  LedgerInfo,
+  ReportLine,
+  StockLine,
+  VoucherDetail,
+  VoucherSummary,
+} from "./types.ts";
 import { addDays, isoDate, signedPaise, toAmount } from "./values.ts";
 import { child, childText, children, parseXml, type XmlNode } from "./xml.ts";
 
@@ -77,6 +84,52 @@ export function groupInfo(node: XmlNode): GroupInfo {
     isRevenue: childText(node, "ISREVENUE") === "Yes",
     isDebitNature: childText(node, "ISDEEMEDPOSITIVE") === "Yes",
   };
+}
+
+/** The reply to `voucherReportRequest`. */
+export function reportVouchers(xml: string): VoucherSummary[] {
+  const data = child(parseXml(xml), "DATA");
+  return children(data, "V").map((node) => {
+    const lines = children(node, "E").map((entry) => ({
+      ledger: childText(entry, "L"),
+      ...toAmount(signedPaise(childText(entry, "X"))),
+    }));
+    return {
+      tallyId: childText(node, "G"),
+      masterId: Number(childText(node, "M")),
+      alterId: Number(childText(node, "A")),
+      date: isoDate(childText(node, "D")),
+      voucherTypeName: childText(node, "T"),
+      voucherNumber: childText(node, "N"),
+      party: childText(node, "P"),
+      narration: childText(node, "R"),
+      reference: childText(node, "F"),
+      cancelled: childText(node, "C") === "Yes",
+      optional: childText(node, "O") === "Yes",
+      totalPaise: lines.reduce((sum, l) => (l.side === "debit" ? sum + l.amountPaise : sum), 0),
+      lines,
+    };
+  });
+}
+
+/** Lines of Tally's built-in Stock Summary reply. A positive value is stock held. */
+export function stockLines(xml: string): StockLine[] {
+  const nodes = child(parseXml(xml), "ENVELOPE")?.children ?? [];
+  const lines: StockLine[] = [];
+  let name = "";
+  for (const node of nodes) {
+    if (node.name === "DSPACCNAME") name = childText(node, "DSPDISPNAME");
+    if (node.name !== "DSPSTKINFO") continue;
+    const closing = child(node, "DSPSTKCL");
+    lines.push({
+      name,
+      quantity: childText(closing, "DSPCLQTY").trim(),
+      rate: childText(closing, "DSPCLRATE").trim(),
+      // Stock is a debit balance, which Tally writes as negative.
+      valuePaise: 0 - signedPaise(childText(closing, "DSPCLAMTA")),
+    });
+  }
+  return lines;
 }
 
 /** Lines of Tally's built-in Balance Sheet and Profit and Loss replies. */
@@ -195,8 +248,21 @@ function billReference(node: XmlNode, date: string, problems: Set<string>): Bill
   return bill;
 }
 
-/** Non-empty lists with these names hold things the shared voucher form has no room for. */
-const UNSUPPORTED_LISTS: Record<string, string> = {
+/**
+ * The only lists a voucher may hold and still be altered here. Anything else with something in it
+ * would be lost, whether or not this package knows what it is.
+ */
+const SAFE_LISTS = new Set([
+  "ALLLEDGERENTRIES.LIST",
+  "LEDGERENTRIES.LIST",
+  "BANKALLOCATIONS.LIST",
+  "BILLALLOCATIONS.LIST",
+]);
+/** Tally's own bookkeeping, present on every voucher. */
+const SYSTEM_LISTS = new Set(["OLDAUDITENTRYIDS.LIST", "PFTDLVERSIONINFO.LIST"]);
+
+/** Plain names for the lists we do know about. */
+const LIST_NAMES: Record<string, string> = {
   "ALLINVENTORYENTRIES.LIST": "stock items",
   "INVENTORYENTRIES.LIST": "stock items",
   "INVENTORYALLOCATIONS.LIST": "stock items",
@@ -223,9 +289,12 @@ const UNSUPPORTED_VALUES: Record<string, string> = {
 function findUnsupported(node: XmlNode, ledgers: Set<string>, problems: Set<string>): void {
   for (const c of node.children) {
     if (hasContent(c)) {
-      const list = UNSUPPORTED_LISTS[c.name];
-      if (list) problems.add(list);
-      if (c.name.includes("UDF")) problems.add("custom fields");
+      if (SYSTEM_LISTS.has(c.name)) continue;
+      if (!SAFE_LISTS.has(c.name)) {
+        const known = LIST_NAMES[c.name];
+        if (c.name.includes("UDF")) problems.add("custom fields");
+        else problems.add(known ?? `details this app does not know (${c.name})`);
+      }
       findUnsupported(c, ledgers, problems);
       continue;
     }

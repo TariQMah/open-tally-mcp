@@ -11,18 +11,35 @@ export type TallyErrorCode =
   | "already_exists"
   | "changed"
   | "unsupported"
-  | "invalid";
+  | "invalid"
+  | "busy"
+  | "incomplete";
+
+/** An entry that may have been left behind and should be looked at in Tally. */
+export interface NeedsCheck {
+  voucherTypeName: string;
+  date: string;
+  masterId: number;
+}
 
 /** Every failure of this package. `message` is plain English and safe to show to a user. */
 export class TallyError extends Error {
   readonly code: TallyErrorCode;
   /** A write was sent and no usable reply came back: look for the entry before sending it again. */
   readonly mayHaveReachedTally: boolean;
+  /** Set when something may have been left in Tally. */
+  readonly needsCheck: NeedsCheck | undefined;
 
-  constructor(code: TallyErrorCode, message: string, mayHaveReachedTally = false) {
+  constructor(
+    code: TallyErrorCode,
+    message: string,
+    mayHaveReachedTally = false,
+    needsCheck?: NeedsCheck,
+  ) {
     super(message);
     this.name = "TallyError";
     this.code = code;
     this.mayHaveReachedTally = mayHaveReachedTally;
+    this.needsCheck = needsCheck;
   }
 }

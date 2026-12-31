@@ -1,5 +1,5 @@
 export { TallyClient, type ChangeOptions, type LedgerDetail } from "./client.ts";
-export { TallyError, type TallyErrorCode } from "./errors.ts";
+export { TallyError, type NeedsCheck, type TallyErrorCode } from "./errors.ts";
 export { similarity, normalizeName } from "./fuzzy.ts";
 export { TallyReader, remoteIdFor, type Period, type VoucherRef } from "./reader.ts";
 export { TallyTransport, type SendOptions, type TransportOptions } from "./transport.ts";

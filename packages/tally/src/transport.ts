@@ -1,4 +1,7 @@
 import { TallyError } from "./errors.ts";
+import { collectionRequest } from "./requests.ts";
+
+const PROBE = collectionRequest({ type: "Company", fetch: "NAME" });
 
 export interface TransportOptions {
   /** Default 127.0.0.1. */
@@ -7,6 +10,10 @@ export interface TransportOptions {
   port?: number;
   /** How long to wait for one reply. Default 60 seconds. */
   timeoutMs?: number;
+  /** After a timeout, how long to wait for the light request that asks if Tally is free. */
+  probeTimeoutMs?: number;
+  /** After that fails, how long to refuse requests before asking again. Default 10 seconds. */
+  probeCooldownMs?: number;
 }
 
 export interface SendOptions {
@@ -20,10 +27,17 @@ export class TallyTransport {
   readonly url: string;
   readonly #timeoutMs: number;
   #tail: Promise<unknown> = Promise.resolve();
+  readonly #probeTimeoutMs: number;
+  readonly #probeCooldownMs: number;
+  /** A request timed out, and Tally is probably still working on it. */
+  #busy = false;
+  #probeAfter = 0;
 
   constructor(options: TransportOptions = {}) {
     this.url = `http://${options.host ?? "127.0.0.1"}:${options.port ?? 9000}`;
     this.#timeoutMs = options.timeoutMs ?? 60_000;
+    this.#probeTimeoutMs = options.probeTimeoutMs ?? 5000;
+    this.#probeCooldownMs = options.probeCooldownMs ?? 10_000;
   }
 
   send(xml: string, options: SendOptions = {}): Promise<string> {
@@ -31,9 +45,41 @@ export class TallyTransport {
       const error = new TallyError("invalid", "That request is known to crash Tally.");
       return Promise.reject(error);
     }
-    const run = this.#tail.then(() => this.#post(xml, options));
+    const run = this.#tail.then(async () => {
+      await this.#waitUntilFree();
+      try {
+        return await this.#post(xml, options);
+      } catch (error) {
+        if (error instanceof TallyError && error.code === "timeout") this.#busy = true;
+        throw error;
+      }
+    });
     this.#tail = run.catch(() => undefined);
     return run;
+  }
+
+  /**
+   * Tally carries on with a request after we stop waiting. Piling more on it keeps its window
+   * frozen longer, so nothing else is sent until a very small request gets an answer.
+   */
+  async #waitUntilFree(): Promise<void> {
+    if (!this.#busy) return;
+    const stillBusy = new TallyError(
+      "busy",
+      "Tally is still busy with an earlier request. Wait a little and try again.",
+    );
+    if (Date.now() < this.#probeAfter) throw stillBusy;
+    try {
+      await this.#post(PROBE, { timeoutMs: this.#probeTimeoutMs });
+    } catch (error) {
+      if (error instanceof TallyError && error.code === "not_running") {
+        this.#busy = false;
+        throw error;
+      }
+      this.#probeAfter = Date.now() + this.#probeCooldownMs;
+      throw stillBusy;
+    }
+    this.#busy = false;
   }
 
   async #post(xml: string, options: SendOptions): Promise<string> {
@@ -63,7 +109,12 @@ export class TallyTransport {
     const failure = /^<RESPONSE>([^<]*)<\/RESPONSE>$|<EXCEPTION>([^<]*)<\/EXCEPTION>/.exec(text);
     if (failure) {
       const detail = (failure[1] ?? failure[2] ?? "").trim();
-      throw new TallyError("tally_exception", `Tally could not process the request: ${detail}`);
+      throw new TallyError(
+        "tally_exception",
+        `Tally could not process the request: ${detail}`,
+        // An exception during a write says nothing about how far Tally got.
+        write && failure[2] !== undefined,
+      );
     }
     return text;
   }
