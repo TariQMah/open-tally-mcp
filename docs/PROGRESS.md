@@ -9,13 +9,10 @@ The main session orchestrates. Sub-agents (Sonnet, medium effort) do the buildin
 The orchestrator checks each report against the code and test results before starting the next wave.
 Work is committed in small steps as it progresses. Sub-agents never push.
 
-Public repository: `madrecha/open-tally-mcp`, still empty. The owner allows pushing reviewed work regularly. Only the
+Public repository: `madrecha/open-tally-mcp`, created 1 January 2027. The owner allows pushing reviewed work regularly. Only the
 orchestrator pushes, after scanning files and history for private data.
 
-Before the first push, once wave 1 is reviewed and no agent is running:
-1. Rewrite the local history to remove the test company's name and machine paths, and to use the GitHub private
-   email address (already set for new commits here).
-2. Scan the files, history and commit messages again, then push.
+Before every push: scan files, history and commit messages for private data and AI credit lines.
 
 ## Done
 
@@ -30,7 +27,15 @@ made after review: a draft `revision`, so an approval applies only to what the u
 
 Public project files (README, security, contributing, conduct, support, changelog, issue forms): reviewed.
 
-Tally client: still being built, not reviewed.
+Tally client: reviewed. All checks pass (93 tests). Its author reports 70 checks passing on the real Tally in
+Education mode, and no test ledgers remain. Findings are in `tally-notes.md`. To fix:
+- A search over all years froze Tally for minutes. Read month by month, with a limit, and never send one huge request.
+- Refuse to alter an entry holding any list we do not know, not only the ones we know are unsupported.
+- After a write, compare bank, bill, narration and reference details too.
+- Ledger address and GST details carry dates. Change the entry in force, and keep the registration type.
+- If removing a stray duplicate fails, say so.
+- Stock summary is missing.
+- Drafts must store Tally's `alterId` and the entry date.
 
 | Agent | Paths | Scope |
 |---|---|---|
