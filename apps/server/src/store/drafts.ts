@@ -174,6 +174,22 @@ export class DraftStore {
       .map(fromRow);
   }
 
+  /**
+   * Voucher creates for this company and date that are still open, or were posted since `since`.
+   * Rejected and failed ones never reached Tally.
+   */
+  recentCreates(company: string, date: string, since: string): StoredDraft[] {
+    return this.db
+      .query<Row, [string, string, string]>(
+        "SELECT * FROM drafts WHERE company = ? AND target = 'voucher' AND operation = 'create' " +
+          "AND json_extract(after, '$.date') = ? " +
+          "AND (status IN ('draft', 'approved', 'posting', 'unknown') " +
+          "OR (status = 'posted' AND updated_at >= ?)) ORDER BY created_at, rowid",
+      )
+      .all(company, date, since)
+      .map(fromRow);
+  }
+
   countPending(): number {
     return this.#count("draft");
   }

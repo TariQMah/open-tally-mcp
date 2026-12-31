@@ -75,6 +75,11 @@ test("health check answers and unknown paths do not serve the web page", async (
   expect(page.headers.get("x-frame-options")).toBe("DENY");
 });
 
+test("apps connected over HTTP keep working after a restart", () => {
+  const token = h.core.auth.mcpToken;
+  expect(h.restart().auth.mcpToken).toBe(token);
+});
+
 test("a sign-in code works once and gives a strict, HttpOnly cookie", async () => {
   const code = h.core.auth.createCode();
   const first = await call("/api/session", { method: "POST", body: { code } });

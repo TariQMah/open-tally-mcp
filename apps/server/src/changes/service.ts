@@ -71,6 +71,9 @@ const STILL_WORKING: readonly string[] = ["timeout", "busy", "incomplete"];
 const stillWorking = (failure: unknown): boolean =>
   failure instanceof TallyError && STILL_WORKING.includes(failure.code);
 
+/** How long a posted request still counts when looking for a repeat. */
+const RECENT_MS = 24 * 60 * 60_000;
+
 /** Automatic look-ups pause this long after one took too long, doubling up to the maximum. */
 const QUIET_MS = 5 * 60_000;
 const MAX_QUIET_MS = 60 * 60_000;
@@ -120,6 +123,11 @@ export class Changes implements ChangeService {
       return { status: "refused", messages: inspection.messages };
     }
 
+    const twin = this.#earlierTwin(request.company, inspection);
+    if (twin) inspection.messages.push(twin);
+    // A warning after posting would be too late, so a likely second copy waits for the user.
+    const suspect = request.operation === "create" && (inspection.duplicate || twin !== null);
+
     const stored = this.deps.drafts.insert({
       ...inspection,
       company: request.company,
@@ -130,11 +138,41 @@ export class Changes implements ChangeService {
     });
     const { id } = stored.draft;
     // Direct Write is read again: the user may have switched it off while Tally was being asked.
-    if (resolveMode(this.deps.settings(), request.company) !== "direct") {
+    if (suspect || resolveMode(this.deps.settings(), request.company) !== "direct") {
       return { status: "draft", draft: stored.draft, url: this.deps.draftUrl(id) };
     }
     this.deps.drafts.move(id, "draft", "approved");
     return this.#post(id);
+  }
+
+  /** A recent or waiting request of our own for the same entry, which Tally may not show yet. */
+  #earlierTwin(company: string, inspection: Inspection): ValidationMessage | null {
+    const { after } = inspection;
+    if (after === null || !("lines" in after) || inspection.targetId !== null) return null;
+    const since = new Date(Date.now() - RECENT_MS).toISOString();
+    const wanted = signature(after.lines);
+    const earlier = this.deps.drafts
+      .recentCreates(company, after.date, since)
+      .find(
+        ({ draft }) =>
+          draft.target === "voucher" &&
+          draft.after !== null &&
+          signature(draft.after.lines) === wanted,
+      );
+    if (!earlier) return null;
+    const { draft } = earlier;
+    const state =
+      draft.status === "posted"
+        ? `already posted${draft.tallyResult?.voucherNumber ? ` as number ${draft.tallyResult.voucherNumber}` : ""}`
+        : draft.status === "unknown"
+          ? "not yet confirmed"
+          : "waiting for approval";
+    return {
+      level: "warning",
+      message:
+        `This may be a duplicate of an earlier request from ${draft.originClient} with the same ` +
+        `date, ledgers and amounts (draft ${draft.id}, ${state}).`,
+    };
   }
 
   #inspect(request: ChangeRequest): Promise<Inspection> {

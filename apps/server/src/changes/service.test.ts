@@ -173,6 +173,65 @@ describe("modes and scope", () => {
     expect(logged()).toMatchObject([{ approvedBy: null, mode: "direct" }]);
   });
 
+  const messagesOf = (outcome: ChangeOutcome): string =>
+    draftOf(outcome)
+      .validationMessages.map((m) => m.message)
+      .join(" ");
+
+  test("Direct Write keeps a likely second copy as a draft, naming the first", async () => {
+    direct();
+    const first = await submit(create());
+    const second = await submit(create({ narration: "Sent again" }));
+    expect(second.status).toBe("draft");
+    expect(messagesOf(second)).toContain(draftOf(first).id);
+    expect(h.fake.vouchers).toHaveLength(1);
+    // The user can still say it is a real second entry.
+    expect((await approve(draftOf(second))).status).toBe("posted");
+    expect(h.fake.vouchers).toHaveLength(2);
+  });
+
+  test("Direct Write holds back a copy of an entry made in Tally", async () => {
+    handmade();
+    direct();
+    const outcome = await submit(
+      create({
+        date: "2026-04-02",
+        lines: [
+          { ledger: "rent", debit: "700" },
+          { ledger: "Cash", credit: "700" },
+        ],
+      }),
+    );
+    expect(outcome.status).toBe("draft");
+    expect(messagesOf(outcome)).toContain("Tally already has");
+    expect(imports(h.fake)).toBe(0);
+  });
+
+  test("two identical creates at the same moment post once", async () => {
+    direct();
+    const outcomes = await Promise.all([submit(create()), submit(create())]);
+    expect(outcomes.map((o) => o.status).toSorted()).toEqual(["draft", "posted"]);
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  test("a waiting draft counts, a rejected one does not", async () => {
+    const waiting = await pending();
+    direct();
+    const second = await submit(create());
+    expect(second.status).toBe("draft");
+    await h.core.changes.reject(waiting.id);
+    await h.core.changes.reject(draftOf(second).id);
+    expect((await submit(create())).status).toBe("posted");
+  });
+
+  test("in approval mode the second copy is only warned about", async () => {
+    const first = await pending();
+    const second = await submit(create());
+    expect(second.status).toBe("draft");
+    expect(messagesOf(second)).toContain(first.id);
+    expect((await submit(create({ date: "2026-04-02" }))).status).toBe("draft");
+  });
+
   test("Read Only refuses, and a later switch stops a waiting draft", async () => {
     const draft = await pending();
     h.core.settings.update({ mode: "read_only" });

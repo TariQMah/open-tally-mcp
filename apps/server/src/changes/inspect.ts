@@ -26,6 +26,8 @@ export interface Inspection {
   alterId: number | null;
   entryDate: string | null;
   tallyKey: string | null;
+  /** Tally already holds an entry with this date, ledgers and amounts. */
+  duplicate: boolean;
 }
 
 export interface InspectContext {
@@ -52,6 +54,7 @@ const refuse = (...messages: ValidationMessage[]): Inspection => ({
   alterId: null,
   entryDate: null,
   tallyKey: null,
+  duplicate: false,
 });
 
 const schemaErrors = (
@@ -118,6 +121,7 @@ async function inspectVoucher(
   }
 
   const messages: ValidationMessage[] = [];
+  let duplicate = false;
   if (after) {
     const number = current?.voucher?.voucherNumber;
     if (number !== undefined && after.voucherNumber === undefined) {
@@ -128,7 +132,9 @@ async function inspectVoucher(
     messages.push(...checked.messages);
     after = { ...after, lines: checked.lines };
     if (!hasErrors(messages)) {
-      messages.push(...(await duplicates(client, company, after, current?.tallyId)));
+      const found = await duplicates(client, company, after, current?.tallyId);
+      duplicate = found.length > 0;
+      messages.push(...found);
     }
   }
   return {
@@ -139,6 +145,7 @@ async function inspectVoucher(
     alterId: current?.alterId ?? null,
     entryDate: current?.date ?? null,
     tallyKey: current?.tallyId ?? null,
+    duplicate,
   };
 }
 
@@ -297,6 +304,7 @@ async function inspectLedger(
     alterId: current?.alterId ?? null,
     entryDate: null,
     tallyKey: current?.tallyId ?? null,
+    duplicate: false,
   };
 }
 
