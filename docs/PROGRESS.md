@@ -16,6 +16,13 @@ State at the last update of this file; `git log` shows what came after.
 | Connect | `apps/server/src/connect`, `/connect` routes, `docs/connect-notes.md` | Real AI app settings untouched; which apps are automatic; what the web page needs |
 | Installer, updates, release | `scripts`, `.github`, `main.ts`, `serve.ts`, `apps/server/src/update`, `docs/releasing.md` | Update while a bridge is open; the stable path for AI apps, to be passed to Connect; all test installs removed |
 
+**Later on 1 January 2027:** no new sub-agents; the running ones finish, then the session ends.
+- Tally client round 4: reviewed and accepted (`e746b30`). Last small piece: `changes/inspect.ts` uses `matchLines`.
+- Pushed up to `3b1762a`. Everything after it still needs a clean-clone test and scan, and all but the Tally work a review.
+- Web page polish, Connect and installer were still running. Check `git log` and `git status` for where they stopped.
+- Installer: confirm that no test install (name with "Test") is left on the PC. `update/start.ts` must start the app with
+  `spawnOutsideTree`, or closing an AI app can stop it in the middle of a post.
+
 **Then, in this order**
 1. Review each report: read the risky code, run the checks, fix through sub-agents.
 2. Web page for Connect and for updates.
