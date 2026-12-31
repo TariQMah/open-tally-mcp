@@ -28,6 +28,8 @@ Before the first push, once wave 1 is reviewed and no agent is running:
 Scaffold: reviewed on 1 January 2027. All four checks pass (49 tests). Two additions to the shared types were
 made after review: a draft `revision`, so an approval applies only to what the user saw, and the web page login contract.
 
+Public project files (README, security, contributing, conduct, support, changelog, issue forms): reviewed.
+
 Tally client: still being built, not reviewed.
 
 | Agent | Paths | Scope |
