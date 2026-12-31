@@ -4,9 +4,10 @@ import { computed } from "vue";
 
 import { BILL_TYPE_LABELS, TRANSACTION_TYPE_LABELS, VOUCHER_TYPE_LABELS } from "../lib/format.ts";
 import { amountError, blankLine, totals, type VoucherForm } from "../lib/voucherForm.ts";
+import DateField from "./DateField.vue";
 
 // The form object belongs to the store and is edited in place, so a refresh cannot lose it.
-const props = defineProps<{ form: VoucherForm }>();
+const props = defineProps<{ form: VoucherForm; fixedType?: boolean }>();
 
 const sum = computed(() => totals(props.form));
 const types = VoucherTypeSchema.options.map((value) => ({
@@ -29,7 +30,12 @@ const rule = (text: string) => amountError(text) ?? true;
   <div class="editor">
     <div class="fields">
       <!-- eslint-disable vue/no-mutating-props -->
+      <div v-if="fixedType" class="fixed-field">
+        <span>Type (cannot be changed)</span>
+        {{ VOUCHER_TYPE_LABELS[form.type] }}
+      </div>
       <q-select
+        v-else
         v-model="form.type"
         outlined
         dense
@@ -38,7 +44,7 @@ const rule = (text: string) => amountError(text) ?? true;
         :options="types"
         label="Type"
       />
-      <q-input v-model="form.date" outlined dense type="date" stack-label label="Date" />
+      <DateField v-model="form.date" label="Date" />
       <q-input v-model="form.voucherNumber" outlined dense label="Voucher number (optional)" />
       <q-input v-model="form.reference" outlined dense label="Reference (optional)" />
     </div>
@@ -91,14 +97,7 @@ const rule = (text: string) => amountError(text) ?? true;
           label="Paid by"
         />
         <q-input v-model="line.bank.instrumentNumber" outlined dense label="Cheque or UTR number" />
-        <q-input
-          v-model="line.bank.instrumentDate"
-          outlined
-          dense
-          type="date"
-          stack-label
-          label="Cheque or transfer date"
-        />
+        <DateField v-model="line.bank.instrumentDate" label="Cheque or transfer date" />
         <q-input v-model="line.bank.bankName" outlined dense label="Bank name" />
       </div>
 
@@ -113,7 +112,7 @@ const rule = (text: string) => amountError(text) ?? true;
           label="Bill type"
         />
         <q-input v-model="bill.name" outlined dense label="Bill number or name" />
-        <q-input v-model="bill.dueDate" outlined dense type="date" stack-label label="Due date" />
+        <DateField v-model="bill.dueDate" label="Due date" />
         <q-input
           v-model="bill.amount"
           outlined

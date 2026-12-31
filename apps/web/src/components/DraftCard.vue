@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { checkBalance, type Draft, formatMoney } from "@otm/shared";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 
 import { draftTitle, formatDate, formatDateTime, STATUS_LABELS } from "../lib/format.ts";
 import { hasErrors, useDraftsStore } from "../stores/drafts.ts";
@@ -26,6 +26,28 @@ const rejecting = ref(false);
 const reason = ref("");
 watch(waiting, (now) => {
   if (!now) rejecting.value = false;
+});
+
+const root = ref<HTMLElement | null>(null);
+const focusOn = async (selector: string) => {
+  await nextTick();
+  root.value?.querySelector<HTMLElement>(selector)?.focus();
+};
+watch(
+  () => !!edit.value,
+  (editing) => {
+    void focusOn(editing ? ".editor input, .fields input" : "[data-approve]");
+  },
+);
+watch(
+  () => props.draft.status,
+  () => {
+    // Only if the focus was lost with the button that had it.
+    if (store.handled[id.value] && document.activeElement === document.body) void focusOn("h3");
+  },
+);
+watch(rejecting, (now) => {
+  if (!now) void focusOn("[data-reject]");
 });
 
 const voucher = computed(() => {
@@ -55,6 +77,7 @@ async function reject(): Promise<void> {
 <template>
   <article
     :id="`entry-${draft.id}`"
+    ref="root"
     class="card"
     :class="{ 'card--delete': draft.operation === 'delete' }"
     :aria-label="`${draftTitle(draft)} ${summary.text}`"
@@ -70,7 +93,7 @@ async function reject(): Promise<void> {
         <q-tooltip v-if="!store.canApprove(draft.id)">Open and check the entry first</q-tooltip>
       </q-checkbox>
       <div class="card__summary">
-        <h3>
+        <h3 tabindex="-1">
           <span class="chip" :class="`chip--${draft.operation}`">{{ draftTitle(draft) }}</span>
           <span v-if="summary.amount" class="card__amount">{{ summary.amount }}</span>
           <span v-if="summary.date">{{ summary.date }}</span>
@@ -129,7 +152,11 @@ async function reject(): Promise<void> {
           </div>
         </MessageBox>
         <h4>Edit the entry</h4>
-        <VoucherEditor v-if="edit.target === 'voucher'" :form="edit.form" />
+        <VoucherEditor
+          v-if="edit.target === 'voucher'"
+          :form="edit.form"
+          :fixed-type="draft.operation === 'alter'"
+        />
         <LedgerEditor v-else :form="edit.form" />
         <MessageBox v-if="edit.errors.length" kind="error" class="q-mt-md">
           <ul class="plain">
@@ -182,6 +209,7 @@ async function reject(): Promise<void> {
           </form>
           <div v-else class="actions">
             <q-btn
+              data-approve
               unelevated
               no-caps
               :color="draft.operation === 'delete' ? 'negative' : 'primary'"
@@ -203,6 +231,7 @@ async function reject(): Promise<void> {
             <q-btn
               outline
               no-caps
+              data-reject
               label="Reject"
               icon="close"
               :disable="busy"

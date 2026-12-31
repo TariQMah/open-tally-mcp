@@ -16,8 +16,11 @@
   --error-bg: #fdeceb;
   --error: #a3231c;
   --link: #0b5cad;
+  color-scheme: light;
 }
 body.body--dark {
+  /* Also draws the browser's own parts, such as the calendar button, for a dark page. */
+  color-scheme: dark;
   --surface: #1c232b;
   --page: #12171d;
   --text: #e8edf2;
@@ -536,4 +539,20 @@ summary {
     width: 100%;
     min-width: 0;
   }
+}
+.count--check {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid currentcolor;
+}
+.fixed-field {
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  padding: 3px 12px;
+  min-height: 40px;
+}
+.fixed-field span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
 }

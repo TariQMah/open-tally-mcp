@@ -32,7 +32,7 @@ void companies.load();
 // The count in the menu follows as soon as an entry is approved or rejected.
 const status = useStatusStore();
 watch(
-  () => Object.keys(store.handled).length,
+  () => [Object.keys(store.handled).length, store.unsure.length].join(),
   () => void status.refresh(),
 );
 
@@ -59,6 +59,9 @@ const waiting = computed(() => store.waiting.filter((draft) => inCompany(draft.c
 /** Only what the filter shows can be approved together. */
 const selected = computed(() =>
   waiting.value.filter((draft) => store.selected[draft.id]).map((draft) => draft.id),
+);
+const forYou = computed(
+  () => store.items.filter((d) => d.status === "draft" || d.status === "unknown").length,
 );
 const pinNeeded = computed(() => !!settings.settings?.approvalPinEnabled);
 
@@ -107,10 +110,7 @@ watch(
     <h1>Approvals</h1>
     <div class="toolbar">
       <q-tabs v-model="tab" no-caps inline-label align="left">
-        <q-tab
-          name="waiting"
-          :label="`Waiting (${store.items.filter((d) => d.status === 'draft').length})`"
-        />
+        <q-tab name="waiting" :label="`Waiting (${forYou})`" />
         <q-tab name="history" label="History" />
       </q-tabs>
       <q-space />

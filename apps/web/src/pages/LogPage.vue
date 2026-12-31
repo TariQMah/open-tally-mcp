@@ -3,6 +3,7 @@ import { type LogDeleteRequest, type LogEntry, type LogRetention } from "@otm/sh
 import { computed, ref, watch } from "vue";
 
 import ConfirmDialog from "../components/ConfirmDialog.vue";
+import DateField from "../components/DateField.vue";
 import EntryChange from "../components/EntryChange.vue";
 import MessageBox from "../components/MessageBox.vue";
 import PageState from "../components/PageState.vue";
@@ -105,8 +106,8 @@ function title(entry: LogEntry): string {
         label="Result"
         :options="outcomes"
       />
-      <q-input v-model="store.filters.from" outlined dense type="date" stack-label label="From" />
-      <q-input v-model="store.filters.to" outlined dense type="date" stack-label label="To" />
+      <DateField v-model="store.filters.from" label="From" />
+      <DateField v-model="store.filters.to" label="To" />
       <q-input v-model="store.filters.search" outlined dense clearable label="Search" />
     </form>
 
@@ -185,7 +186,7 @@ function title(entry: LogEntry): string {
             :disable="!store.selectedIds.length"
             @click="askSelected"
           />
-          <q-input v-model="before" outlined dense type="date" stack-label label="Older than" />
+          <DateField v-model="before" label="Older than" />
           <q-btn outline no-caps label="Delete older" :disable="!before" @click="askOlder" />
           <q-btn
             outline

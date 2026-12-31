@@ -32,6 +32,18 @@ const status = computed(() => store.status);
           <p>Open a company in TallyPrime. AI apps can only work with a company that is open.</p>
         </MessageBox>
 
+        <MessageBox v-if="store.needsCheck" kind="warning" class="q-mb-md">
+          <h2>
+            {{
+              store.needsCheck === 1
+                ? "1 entry needs checking in Tally"
+                : `${store.needsCheck} entries need checking in Tally`
+            }}
+          </h2>
+          <p>Tally stopped answering while saving. Do not enter these again yet.</p>
+          <q-btn unelevated no-caps color="primary" to="/approvals" label="Check now" />
+        </MessageBox>
+
         <div class="tiles">
           <section class="card">
             <h2>Waiting for your approval</h2>

@@ -20,6 +20,12 @@ const connection = computed(() => {
     : { icon: "error", text: "Tally not connected" };
 });
 
+const forYou = computed(() => (status.status?.pendingDrafts ?? 0) + status.needsCheck);
+const forYouText = computed(() => {
+  const waiting = `${status.status?.pendingDrafts ?? 0} waiting for approval`;
+  return status.needsCheck ? `${waiting}, ${status.needsCheck} to check in Tally` : waiting;
+});
+
 const themes: { value: Theme; label: string; icon: string }[] = [
   { value: "auto", label: "Same as Windows", icon: "brightness_auto" },
   { value: "light", label: "Light", icon: "light_mode" },
@@ -83,9 +89,14 @@ function skip(): void {
           >
             <q-item-section avatar><q-icon :name="page.icon" /></q-item-section>
             <q-item-section>{{ page.label }}</q-item-section>
-            <q-item-section v-if="page.path === '/approvals' && status.status?.pendingDrafts" side>
-              <span class="count" :aria-label="`${status.status.pendingDrafts} waiting`">
-                {{ status.status.pendingDrafts }}
+            <q-item-section v-if="page.path === '/approvals' && forYou" side>
+              <span
+                class="count"
+                :class="{ 'count--check': status.needsCheck }"
+                :aria-label="forYouText"
+                :title="forYouText"
+              >
+                {{ forYou }}
               </span>
             </q-item-section>
           </q-item>
