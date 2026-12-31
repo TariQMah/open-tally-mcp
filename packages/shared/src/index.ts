@@ -4,4 +4,5 @@ export * from "./voucher.ts";
 export * from "./ledger.ts";
 export * from "./draft.ts";
 export * from "./log.ts";
+export * from "./note.ts";
 export * from "./api.ts";

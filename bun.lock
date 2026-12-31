@@ -22,6 +22,7 @@
         "@otm/tally": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
         "hono": "catalog:",
+        "zod": "catalog:",
       },
       "devDependencies": {
         "@modelcontextprotocol/client": "2.6.0",

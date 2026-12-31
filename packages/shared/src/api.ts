@@ -27,12 +27,18 @@
  * GET    /api/connect             ConnectClientsResponse
  * POST   /api/connect/:id         ConnectActionResponse
  * DELETE /api/connect/:id         ConnectActionResponse
+ * GET    /api/notes               NoteListQuery -> NoteListResponse
+ * POST   /api/notes               NoteCreateRequest -> NoteResponse (accepted at once)
+ * PUT    /api/notes/:id           NoteUpdateRequest -> NoteResponse
+ * POST   /api/notes/:id/accept    -> NoteResponse (a suggestion from an AI)
+ * DELETE /api/notes/:id           NoteDeleteResponse (also rejects a suggestion)
  */
 import { z } from "zod";
 
 import { DraftSchema, DraftStatusSchema } from "./draft.ts";
 import { LedgerInputSchema } from "./ledger.ts";
 import { LogEntrySchema } from "./log.ts";
+import { NoteSchema, NoteTextSchema } from "./note.ts";
 import { ModeSchema, TallyAddressSchema } from "./settings.ts";
 import { VoucherInputSchema } from "./voucher.ts";
 
@@ -157,3 +163,25 @@ export const ConnectActionResponseSchema = z.object({
   backupPath: z.string().nullable(),
 });
 export type ConnectActionResponse = z.infer<typeof ConnectActionResponseSchema>;
+
+/** Without `company`, the notes of every company. */
+export const NoteListQuerySchema = z.object({ company: z.string().optional() });
+export type NoteListQuery = z.infer<typeof NoteListQuerySchema>;
+
+export const NoteListResponseSchema = z.object({ notes: z.array(NoteSchema) });
+export type NoteListResponse = z.infer<typeof NoteListResponseSchema>;
+
+export const NoteResponseSchema = z.object({ note: NoteSchema });
+export type NoteResponse = z.infer<typeof NoteResponseSchema>;
+
+export const NoteCreateRequestSchema = z.strictObject({
+  company: z.string().min(1).max(200),
+  text: NoteTextSchema,
+});
+export type NoteCreateRequest = z.infer<typeof NoteCreateRequestSchema>;
+
+export const NoteUpdateRequestSchema = z.strictObject({ text: NoteTextSchema });
+export type NoteUpdateRequest = z.infer<typeof NoteUpdateRequestSchema>;
+
+export const NoteDeleteResponseSchema = z.object({ deleted: z.literal(true) });
+export type NoteDeleteResponse = z.infer<typeof NoteDeleteResponseSchema>;
