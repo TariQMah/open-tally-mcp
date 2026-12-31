@@ -187,6 +187,16 @@ export const ConnectClientSchema = z.object({
   /** `false`: show `steps` for the user to follow by hand. */
   canAutoConnect: z.boolean(),
   steps: z.array(z.string()),
+  /** Connected, but to an old location of the program: offer to connect again. */
+  needsRepair: z.boolean().optional(),
+  /** The AI app must be restarted, or reloaded, before it sees a change. */
+  restartNeeded: z.boolean().optional(),
+  /** How to restart it, in plain words. */
+  restartHint: z.string().optional(),
+  /** Something the user should know, such as a settings file that cannot be read. */
+  problem: z.string().optional(),
+  /** Text to copy into the app's settings by hand, several lines. */
+  snippet: z.string().optional(),
 });
 export type ConnectClient = z.infer<typeof ConnectClientSchema>;
 
