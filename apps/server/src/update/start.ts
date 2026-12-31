@@ -1,7 +1,5 @@
 /** How the bridge copy starts the installed program, waiting out an update first. */
-import { dirname } from "node:path";
-
-import type { BridgeOptions } from "../mcp/bridge.ts";
+import { spawnOutsideTree, type BridgeOptions } from "../mcp/bridge.ts";
 import { dataDir } from "../paths.ts";
 import { isInstalling } from "./files.ts";
 import { installedExe } from "./locations.ts";
@@ -24,15 +22,9 @@ export function bridgeStart(): BridgeOptions {
     }
     const exe = installedExe(data);
     if (exe === null) return;
-    // A second copy exits quietly, so starting one too many does no harm.
-    Bun.spawn([exe, "--background"], {
-      cwd: dirname(exe),
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-      detached: true,
-      windowsHide: true,
-    }).unref();
+    // Outside the bridge's process tree, which an AI app may end. A second copy exits quietly, so
+    // starting one too many does no harm.
+    spawnOutsideTree([exe, "--background"]);
   };
   // Long enough for an install on a slow PC.
   return { start, startTimeoutMs: 90_000 };
