@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { RegistrationTypeSchema } from "@otm/shared";
+
+import { REGISTRATION_LABELS } from "../lib/format.ts";
+import type { LedgerForm } from "../lib/ledgerForm.ts";
+
+// The form object belongs to the store and is edited in place, so a refresh cannot lose it.
+defineProps<{ form: LedgerForm }>();
+
+const registrations = [
+  { value: "", label: "Not set" },
+  ...RegistrationTypeSchema.options.map((value) => ({ value, label: REGISTRATION_LABELS[value] })),
+];
+const billWise = [
+  { value: null, label: "Not set" },
+  { value: true, label: "Yes" },
+  { value: false, label: "No" },
+];
+const sides = [
+  { value: "debit", label: "Debit" },
+  { value: "credit", label: "Credit" },
+];
+</script>
+
+<template>
+  <div class="fields">
+    <!-- eslint-disable vue/no-mutating-props -->
+    <q-input v-model="form.name" outlined dense label="Ledger name" />
+    <q-input v-model="form.group" outlined dense label="Group" />
+    <q-input v-model="form.address" outlined dense autogrow label="Address" />
+    <q-input v-model="form.state" outlined dense label="State" />
+    <q-input v-model="form.country" outlined dense label="Country" />
+    <q-input v-model="form.pincode" outlined dense label="Pincode" />
+    <q-input v-model="form.gstin" outlined dense label="GSTIN" />
+    <q-select
+      v-model="form.registrationType"
+      outlined
+      dense
+      emit-value
+      map-options
+      :options="registrations"
+      label="GST registration"
+    />
+    <q-select
+      v-model="form.billWise"
+      outlined
+      dense
+      emit-value
+      map-options
+      :options="billWise"
+      label="Bill-by-bill"
+    />
+    <q-input v-model="form.creditDays" outlined dense inputmode="numeric" label="Credit days" />
+    <q-input
+      v-model="form.openingAmount"
+      outlined
+      dense
+      inputmode="decimal"
+      label="Opening balance (₹)"
+    />
+    <q-select
+      v-model="form.openingSide"
+      outlined
+      dense
+      emit-value
+      map-options
+      :options="sides"
+      label="Opening balance side"
+    />
+  </div>
+</template>
