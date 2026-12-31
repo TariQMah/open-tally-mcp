@@ -15,6 +15,8 @@ import {
   type VoucherLine,
 } from "@otm/shared";
 import {
+  lockedMessage,
+  matchLines,
   similarity,
   TallyError,
   type LedgerInfo,
@@ -35,7 +37,7 @@ export interface Inspection {
   tallyKey: string | null;
   /** Tally already holds an entry with this date, ledgers and amounts. */
   duplicate: boolean;
-  /** Ledgers whose line must stay exactly as it is. */
+  /** Lines that must stay exactly as they are. */
   locked: LockedLedger[];
 }
 
@@ -157,44 +159,25 @@ async function inspectVoucher(
     entryDate: current?.date ?? null,
     tallyKey: current?.tallyId ?? null,
     duplicate,
-    locked: (current?.lockedLedgers ?? []).map((ledger) => ({ ledger: ledger.trim() })),
+    locked: (current?.lockedLines ?? []).map(({ line, ledger, reasons }) => ({
+      ledger: ledger.trim(),
+      reason: reasons.join(", "),
+      line,
+    })),
   };
 }
 
 /**
- * Lines holding GST rate details can only be sent back as they are. Matches what the Tally package
- * accepts, so the user hears of it before approving and not after.
+ * Some lines can only be sent back as they are. The same rule as the Tally package applies when
+ * posting, so the user hears of it before approving and not after.
  */
 function checkLocked(current: VoucherDetail, after: Voucher): ValidationMessage[] {
-  const sameDate = current.date === after.date;
-  const used = new Set<number>();
-  const messages: ValidationMessage[] = [];
-  for (const line of current.lines) {
-    // Bank and bill details carry dates of their own, which must be rebuilt when the entry moves.
-    const movable = sameDate || (!line.bank && !line.bills);
-    const match = after.lines.findIndex(
-      (l, i) =>
-        !used.has(i) &&
-        loose(l.ledger) === loose(line.ledger) &&
-        Bun.deepEquals({ ...l, ledger: line.ledger }, line, true),
-    );
-    if (match >= 0) used.add(match);
-    if (!current.lockedLedgers.includes(line.ledger) || (match >= 0 && movable)) continue;
-    const name = line.ledger.trim();
-    messages.push(
-      error(
-        match >= 0
-          ? `The date cannot be changed here: the '${name}' line has GST rate details as well as ` +
-              "bank or bill details. You can still change the narration, reference and other " +
-              "lines, or move the entry in Tally."
-          : `The '${name}' line has GST rate details, which would be lost, so it must stay ` +
-              "exactly as it is (ledger, side, amount, bank and bill details). You can still " +
-              "change the narration, reference and other lines, or make this change in Tally.",
-        match >= 0 ? "date" : "lines",
-      ),
-    );
-  }
-  return messages;
+  return matchLines(current, after).problems.map((problem) =>
+    error(
+      `${lockedMessage(problem)} You can still change the narration, reference and other lines.`,
+      problem.problem === "date" ? "date" : "lines",
+    ),
+  );
 }
 
 async function checkDate(

@@ -60,8 +60,13 @@ export const TallyResultSchema = z.object({
 });
 export type TallyResult = z.infer<typeof TallyResultSchema>;
 
-/** A ledger whose line must be sent back exactly as it is. */
-export const LockedLedgerSchema = z.object({ ledger: z.string(), reason: z.string().optional() });
+/** A line that must be sent back exactly as it is. */
+export const LockedLedgerSchema = z.object({
+  ledger: z.string(),
+  reason: z.string().optional(),
+  /** Its place in `before.lines`, from 0: a ledger can be on more than one line. */
+  line: z.int().nonnegative().optional(),
+});
 export type LockedLedger = z.infer<typeof LockedLedgerSchema>;
 
 const draftShape = {

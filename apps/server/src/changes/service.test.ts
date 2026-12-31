@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import type { Draft, Ledger } from "@otm/shared";
-import { TallyError } from "@otm/tally";
+import type { Draft, Ledger, Voucher } from "@otm/shared";
+import { TallyClient, TallyError } from "@otm/tally";
 
 import { harness, imports, voucher, type Harness } from "../testing.ts";
 import { ChangeError } from "./service.ts";
@@ -386,14 +386,14 @@ describe("lines with GST rate details", () => {
     const outcome = await submit(alter(rated().masterId, changedLine));
     expect(outcome.status).toBe("refused");
     if (outcome.status !== "refused") return;
-    expect(outcome.messages[0]?.message).toContain("'Rent' line has GST rate details");
+    expect(outcome.messages[0]?.message).toContain('"Rent" line has GST rate details');
     expect(outcome.messages[0]?.message).toContain("narration");
   });
 
   test("other changes are allowed, the draft names the line, and an edit is checked", async () => {
     const entry = rated();
     const draft = await pending(alter(entry.masterId, { narration: "Corrected" }));
-    expect(draft.lockedLedgers).toEqual([{ ledger: "Rent" }]);
+    expect(draft.lockedLedgers).toEqual([{ ledger: "Rent", reason: "GST rate details", line: 0 }]);
     const edit = h.core.changes.edit(draft.id, {
       target: "voucher",
       revision: 1,
@@ -416,6 +416,60 @@ describe("lines with GST rate details", () => {
     expect(done.tallyResult).toMatchObject({ ok: false });
     expect(done.tallyResult?.message).toContain("Check it in Tally");
     expect(logged()[0]?.message).toContain("Check it in Tally");
+  });
+});
+
+describe("lines with bank details", () => {
+  const paid = (bank: Record<string, string>) =>
+    h.fake.addVoucher({
+      date: "2026-04-02",
+      type: "Payment",
+      lines: [
+        { ledger: "Rent", amount: -700_00 },
+        { ledger: "Cash", amount: 700_00, bank: { TRANSACTIONTYPE: "Cheque", ...bank } },
+      ],
+    });
+  const alter = async (bank: Record<string, string>, change: (old: Voucher) => object) => {
+    const entry = paid(bank);
+    const reader = new TallyClient(h.core.tally().transport);
+    const found = await reader.getVoucher(h.company, { tallyId: h.fake.guid(entry.masterId) });
+    return submit({
+      target: "voucher",
+      operation: "alter",
+      company: h.company,
+      targetId: found!.tallyId,
+      after: { ...found!.voucher!, ...change(found!.voucher!) },
+    });
+  };
+  const rename = (from: string, to: string) => (old: Voucher) => ({
+    lines: old.lines.map((l) => (l.ledger === from ? { ...l, ledger: to } : l)),
+  });
+  const refusal = (outcome: ChangeOutcome) =>
+    outcome.status === "refused" ? outcome.messages.map((m) => [m.field, m.message]) : [];
+
+  test("a line with a payee name cannot be changed", async () => {
+    const outcome = await alter({ PAYMENTFAVOURING: "Some Landlord" }, rename("Cash", "Capital"));
+    expect(refusal(outcome)).toEqual([
+      ["lines", expect.stringContaining('"Cash" line has a payee name, which would be lost')],
+    ]);
+  });
+
+  test("the ledger named as bank party has to stay", async () => {
+    const bank = { BANKPARTYNAME: "Rent", CHEQUECROSSCOMMENT: "A/c Payee" };
+    const outcome = await alter(bank, rename("Rent", "Capital"));
+    expect(refusal(outcome)).toEqual([
+      ["lines", expect.stringContaining('names "Rent" as its party')],
+    ]);
+  });
+
+  test("the date of an entry with a locked bank line cannot change", async () => {
+    const outcome = await alter({ CHEQUECROSSCOMMENT: "A/c Payee" }, () => ({
+      date: "2026-04-01",
+    }));
+    expect(refusal(outcome)).toEqual([
+      ["date", expect.stringContaining("so the date cannot be changed here")],
+    ]);
+    expect(imports(h.fake)).toBe(0);
   });
 });
 
