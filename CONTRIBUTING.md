@@ -1,6 +1,23 @@
 # Contributing
 
-The project is in early development. Please open an issue before starting a large change.
+## Please open an issue instead of a pull request
+
+The best way to contribute is a detailed [issue](https://github.com/madrecha/open-tally-mcp/issues/new/choose).
+This project is very actively maintained. The Jamku Development Team will review your issue and make
+the change. This is faster and works better than sending a pull request.
+
+A good issue says:
+
+- what you were trying to do, and why it matters in your work
+- what happened, and what you expected instead
+- the exact steps, with made-up names and amounts
+- your Windows and TallyPrime versions, the AI app and the mode
+
+If you have already found the cause or a fix, describe it in the issue. Never include real business
+data. Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+The rest of this page is for people working on the code. If you still want to send a pull request,
+open an issue first.
 
 ## Set up
 

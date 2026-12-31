@@ -79,7 +79,8 @@ bun test
 bun run build:exe  # on Windows only
 ```
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to set up and send changes.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to suggest a change (please open an issue, not a pull request) and
+  how to set up the code.
 - [AGENTS.md](AGENTS.md): code rules, for people and AI agents.
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how we treat each other.
 - [SECURITY.md](SECURITY.md): how to report a security problem.

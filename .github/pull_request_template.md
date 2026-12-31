@@ -1,3 +1,10 @@
+<!--
+Please open a detailed issue instead of a pull request. The Jamku Development Team will review it and
+make the change, which is faster: https://github.com/madrecha/open-tally-mcp/issues/new/choose
+-->
+
+Issue this belongs to: #
+
 ## What changed, and why
 
 ## How you checked it

@@ -22,7 +22,7 @@ Not in v1: web/mobile AI apps, internet access, multi-user logins, macOS/Linux, 
 |---|---|
 | Audience | Accountants and CAs, not tech savvy |
 | Licence | AGPL-3.0, Madrecha Solutions Private Limited |
-| Contributions | Accepted under AGPL-3.0 only, no separate agreement |
+| Contributions | Detailed issues preferred over pull requests; the Jamku Development Team makes the changes. Code accepted under AGPL-3.0 only |
 | Stack | Bun, TypeScript, Hono, Drizzle + SQLite, Vue + Quasar (same as Pulse) |
 | Database | SQLite through `bun:sqlite`; tables and migrations with Drizzle 1.0 release candidate (`1.0.0-rc.6`), direct SQL where speed matters |
 | Code quality | `bun fmt`, `bun lint`, `bun check`, `bun test`; ESLint Vue plugin and vue-tsc for `.vue` files only |
