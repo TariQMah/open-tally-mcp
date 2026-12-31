@@ -1,0 +1,59 @@
+/**
+ * Builds the Windows program twice: `dist/open-tally-mcp.exe` (normal) and
+ * `dist/open-tally-mcp-aot.exe` (ahead-of-time compiled). Both embed the web page.
+ * Run on Windows with `bun run build:exe`; AOT cannot cross-compile.
+ */
+import { statSync } from "node:fs";
+import { join } from "node:path";
+
+import { version } from "../package.json";
+
+if (process.platform !== "win32") {
+  console.error("The EXE can only be built on Windows.");
+  process.exit(1);
+}
+
+const root = join(import.meta.dir, "..");
+
+async function run(args: string[], cwd: string): Promise<void> {
+  const child = Bun.spawn([process.execPath, ...args], {
+    cwd,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if ((await child.exited) !== 0) {
+    console.error(`Build step failed: bun ${args.join(" ")}`);
+    process.exit(1);
+  }
+}
+
+await run(["run", "build"], join(root, "apps/web"));
+
+const common = [
+  "build",
+  "--compile",
+  "--minify",
+  "apps/server/src/main.ts",
+  "--asset",
+  "apps/web/dist",
+  // A .env or bunfig.toml in the folder the program is started from must not change it.
+  "--no-compile-autoload-dotenv",
+  "--no-compile-autoload-bunfig",
+  "--windows-hide-console",
+  "--windows-title=Open Tally MCP",
+  "--windows-publisher=Madrecha Solutions Private Limited",
+  `--windows-version=${version}.0`,
+  "--windows-description=Open Tally MCP",
+  "--windows-copyright=Copyright Madrecha Solutions Private Limited. AGPL-3.0.",
+];
+
+const builds = [
+  { name: "open-tally-mcp.exe", flags: ["--bytecode", "--format=esm"] },
+  { name: "open-tally-mcp-aot.exe", flags: ["--aot"] },
+];
+
+for (const { name, flags } of builds) {
+  const outfile = join(root, "dist", name);
+  await run([...common, ...flags, `--outfile=${outfile}`], root);
+  console.log(`Built dist/${name} (${Math.round(statSync(outfile).size / 1_000_000)} MB)`);
+}
