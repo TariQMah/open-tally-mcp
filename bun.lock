@@ -33,8 +33,8 @@
       "name": "@otm/web",
       "version": "0.0.1",
       "dependencies": {
+        "@lucide/vue": "1.98.0",
         "@otm/shared": "workspace:*",
-        "@quasar/extras": "2.1.0",
         "pinia": "4.1.1",
         "quasar": "2.37.0",
         "vue": "3.5.48",
@@ -123,6 +123,8 @@
 
     "@keyv/serialize": ["@keyv/serialize@1.1.1", "", {}, "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA=="],
 
+    "@lucide/vue": ["@lucide/vue@1.98.0", "", { "peerDependencies": { "vue": ">=3.0.1" } }, "sha512-iaGR86AXOMQT/GN+yZGIE0yMG03mgeYkg60evo4G2DH9rHviYJlRYfdWrGt2O3mOwaJI1BJ7UW0+ql7dQ86M5A=="],
+
     "@modelcontextprotocol/client": ["@modelcontextprotocol/client@2.6.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.6.0", "@opentelemetry/api": "~1.9.0", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.8", "jose": "^6.1.3", "pkce-challenge": "^5.0.0", "zod": "^4.2.0" } }, "sha512-I7lOxh0EitQQ8NkzuA7uQ5iF2adnJerxi0TVoLm5ARl7SnlrzpxeO6oH5QjedITWgndGT/j1gJJeUDLbqPOY3A=="],
 
     "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.6.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA=="],
@@ -140,8 +142,6 @@
     "@otm/web": ["@otm/web@workspace:apps/web"],
 
     "@oxc-project/types": ["@oxc-project/types@0.164.0", "", {}, "sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g=="],
-
-    "@quasar/extras": ["@quasar/extras@2.1.0", "", {}, "sha512-WCqHXr3loA9bP1DUuzmCwuNXnHa9GKosAtjwJnr1DpngO68a0JoiyVuoXzc760tCBArdFLD/YAUHvItPbk6V2Q=="],
 
     "@quasar/vite-plugin": ["@quasar/vite-plugin@2.0.2", "", { "peerDependencies": { "@vitejs/plugin-vue": "^6.0.5", "quasar": "^2.24.0", "vite": "^8.0.0", "vue": "^3.0.0" } }, "sha512-0lLHUu8eMEuWBBecRYZIpBwnyTIH/h4pDoT4bPGD/ba4sydJBa/7nlSvpEopQB5a4nnppeUqW7fpY1tHnwkEJQ=="],
 

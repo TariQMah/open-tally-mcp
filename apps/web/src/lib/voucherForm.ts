@@ -10,6 +10,8 @@ import {
   type VoucherType,
 } from "@otm/shared";
 
+import { isIsoDate } from "./dates.ts";
+
 export interface BillForm {
   type: BillType;
   name: string;
@@ -120,10 +122,15 @@ export type FormResult<T> = { ok: true; input: T } | { ok: false; errors: string
 export function toVoucherInput(form: VoucherForm): FormResult<VoucherInput> {
   const errors: string[] = [];
   if (!form.date) errors.push("Choose the date.");
+  else if (!isIsoDate(form.date)) errors.push("The date is not a valid date.");
   form.lines.forEach((line, index) => {
     const at = `Line ${index + 1}`;
     if (!line.ledger.trim()) errors.push(`${at}: enter the ledger name.`);
     const filled = [line.debit, line.credit].filter((text) => text.trim() !== "");
+    const others = [line.bank?.instrumentDate, ...line.bills.map((bill) => bill.dueDate)];
+    if (others.some((date) => date && !isIsoDate(date))) {
+      errors.push(`${at}: one of the dates is not a valid date.`);
+    }
     if (filled.length !== 1) errors.push(`${at}: enter either a debit or a credit amount.`);
     for (const text of filled) {
       const error = amountError(text);

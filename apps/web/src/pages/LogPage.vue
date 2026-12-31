@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { type LogDeleteRequest, type LogEntry, type LogRetention } from "@otm/shared";
+import { Trash2 } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 
+import AppIcon from "../components/AppIcon.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DateField from "../components/DateField.vue";
 import EntryChange from "../components/EntryChange.vue";
@@ -9,7 +11,11 @@ import MessageBox from "../components/MessageBox.vue";
 import GuardedConfirm from "../components/GuardedConfirm.vue";
 import PageState from "../components/PageState.vue";
 import RetentionSelect from "../components/RetentionSelect.vue";
+import { useEntryList } from "../composables/useEntryList.ts";
+import { useLayer } from "../composables/useLayer.ts";
 import { useGuardedSave } from "../composables/useGuardedSave.ts";
+import type { Actions } from "../lib/commands.ts";
+import { isIsoDate } from "../lib/dates.ts";
 import { formatDate, formatDateTime, MODE_LABELS, OPERATION_LABELS } from "../lib/format.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
 import { useLogStore } from "../stores/log.ts";
@@ -22,6 +28,10 @@ void store.load();
 void settings.load();
 void companies.load();
 const { filters } = store;
+/** The store takes only real dates; a half-typed one waits. */
+const dateFilter = (key: "from" | "to", value: string) => {
+  if (value === "" || isIsoDate(value)) filters[key] = value;
+};
 watch(
   () => [filters.company, filters.operation, filters.outcome, filters.from, filters.to].join("|"),
   () => void store.load(),
@@ -53,6 +63,7 @@ function askSelected(): void {
   asking.value = { body: { ids }, text: `Delete the ${ids.length} chosen log records?` };
 }
 function askOlder(): void {
+  if (!isIsoDate(before.value)) return;
   asking.value = {
     // The start of the chosen day on this computer.
     body: { before: new Date(`${before.value}T00:00:00`).toISOString() },
@@ -88,10 +99,31 @@ function title(entry: LogEntry): string {
   const what = side && "group" in side ? "ledger" : (side?.type ?? entry.target);
   return `${OPERATION_LABELS[entry.operation]} ${what}`;
 }
+
+const page = ref<{ $el: HTMLElement } | null>(null);
+const list = useEntryList(computed(() => page.value?.$el ?? null));
+function logActions(target: HTMLElement | null): Actions {
+  if (!list.onList(target)) return {};
+  const actions = list.actions(target);
+  const id = list.current(target)?.dataset["id"] ?? "";
+  if (store.selectedIds.length) actions.remove = { hint: "Delete chosen", run: askSelected };
+  if (!id) return actions;
+  if (opened.value[id]) actions.back = { run: () => (opened.value[id] = false) };
+  if (target?.dataset["id"] === id) {
+    actions.open = { run: () => (opened.value[id] = true) };
+    actions.select = { run: () => (store.selected[id] = !store.selected[id]) };
+    actions.remove ??= {
+      hint: "Delete record",
+      run: () => (asking.value = { body: { ids: [id] }, text: "Delete this log record?" }),
+    };
+  }
+  return actions;
+}
+useLayer({ actions: logActions });
 </script>
 
 <template>
-  <q-page class="page">
+  <q-page ref="page" class="page">
     <h1>Log</h1>
     <p>Every entry an AI app added, changed or deleted, with what it was before and after.</p>
 
@@ -123,8 +155,16 @@ function title(entry: LogEntry): string {
         label="Result"
         :options="outcomes"
       />
-      <DateField v-model="store.filters.from" label="From" />
-      <DateField v-model="store.filters.to" label="To" />
+      <DateField
+        :model-value="store.filters.from"
+        label="From"
+        @update:model-value="dateFilter('from', $event)"
+      />
+      <DateField
+        :model-value="store.filters.to"
+        label="To"
+        @update:model-value="dateFilter('to', $event)"
+      />
       <q-input v-model="store.filters.search" outlined dense clearable label="Search" />
     </form>
 
@@ -139,25 +179,41 @@ function title(entry: LogEntry): string {
         Deleted {{ deleted }} log {{ deleted === 1 ? "record" : "records" }}. Nothing in Tally was
         changed.
       </MessageBox>
-      <p v-if="!store.visible.length" class="muted">No records to show.</p>
+      <MessageBox v-if="store.removeNote" kind="warning" class="q-mb-sm">
+        {{ store.removeNote }}
+      </MessageBox>
+      <div v-if="!store.visible.length" class="empty">
+        <h2>No records to show</h2>
+        <p>Entries an AI app adds, changes or deletes are recorded here.</p>
+      </div>
 
-      <article v-for="entry in store.visible" :key="entry.id" class="card">
+      <article
+        v-for="entry in store.visible"
+        :key="entry.id"
+        data-entry
+        :data-id="entry.id"
+        tabindex="0"
+        class="card entry-card"
+        :class="`entry-card--${entry.operation}`"
+        :aria-label="`${title(entry)} ${OUTCOMES[entry.outcome]} ${formatDateTime(entry.at)}`"
+      >
         <header class="card__head">
           <q-checkbox
+            dense
             :model-value="!!store.selected[entry.id]"
             :aria-label="`Choose ${title(entry)} of ${formatDateTime(entry.at)}`"
             @update:model-value="store.selected[entry.id] = $event"
           />
           <div class="card__summary">
-            <h2>
+            <h2 class="card__title">
               <span class="chip" :class="`chip--${entry.operation}`">{{ title(entry) }}</span>
               <span class="chip" :class="`chip--${entry.outcome}`">
                 {{ OUTCOMES[entry.outcome] }}
               </span>
-              <span>{{ formatDateTime(entry.at) }}</span>
+              <span class="meta">{{ formatDateTime(entry.at) }}</span>
             </h2>
             <div>{{ entry.message }}</div>
-            <div class="muted">
+            <div class="meta">
               {{ entry.company }} · Asked by {{ entry.originClient }} ·
               {{ entry.approvedBy ? `Approved by ${entry.approvedBy}` : "Posted without approval" }}
               ·
@@ -165,7 +221,7 @@ function title(entry: LogEntry): string {
             </div>
           </div>
           <q-btn
-            outline
+            flat
             no-caps
             :label="opened[entry.id] ? 'Close' : 'Details'"
             :aria-expanded="!!opened[entry.id]"
@@ -199,13 +255,9 @@ function title(entry: LogEntry): string {
           {{ settings.error }}
         </MessageBox>
         <div class="actions">
-          <q-btn
-            outline
-            no-caps
-            :label="`Delete chosen (${store.selectedIds.length})`"
-            :disable="!store.selectedIds.length"
-            @click="askSelected"
-          />
+          <q-btn outline no-caps :disable="!store.selectedIds.length" @click="askSelected">
+            <AppIcon :icon="Trash2" /><span>Delete chosen ({{ store.selectedIds.length }})</span>
+          </q-btn>
           <DateField v-model="before" label="Older than" />
           <q-btn outline no-caps label="Delete older" :disable="!before" @click="askOlder" />
           <q-btn
@@ -241,7 +293,6 @@ function title(entry: LogEntry): string {
         autocomplete="off"
         maxlength="8"
         label="Approval PIN"
-        @keyup.enter="confirm"
       />
       <MessageBox v-if="store.removeError" kind="error" class="q-mt-sm">
         {{ store.removeError }}

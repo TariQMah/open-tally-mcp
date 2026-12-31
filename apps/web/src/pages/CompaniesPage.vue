@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { type Company, type Mode, ModeSchema } from "@otm/shared";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 
 import CompanyNotes from "../components/CompanyNotes.vue";
 import GuardedConfirm from "../components/GuardedConfirm.vue";
 import MessageBox from "../components/MessageBox.vue";
 import PageState from "../components/PageState.vue";
 import { usePolling } from "../composables/usePolling.ts";
+import { useEntryList } from "../composables/useEntryList.ts";
+import { useLayer } from "../composables/useLayer.ts";
 import { useGuardedSave } from "../composables/useGuardedSave.ts";
 import { MODE_LABELS } from "../lib/format.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
@@ -33,10 +35,14 @@ function choose(company: Company, mode: Mode | ""): void {
   else delete modes[company.name];
   void guard.apply({ companyModes: modes });
 }
+
+const page = ref<{ $el: HTMLElement } | null>(null);
+const list = useEntryList(computed(() => page.value?.$el ?? null));
+useLayer({ actions: list.actions });
 </script>
 
 <template>
-  <q-page class="page">
+  <q-page ref="page" class="page">
     <h1>Companies</h1>
     <p>
       Notes tell AI apps how you keep each company’s books, so every new chat starts with them. They

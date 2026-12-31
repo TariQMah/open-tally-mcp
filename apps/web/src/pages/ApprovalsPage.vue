@@ -1,22 +1,33 @@
 <script setup lang="ts">
 import { type DraftStatus, DraftStatusSchema } from "@otm/shared";
+import { CheckCheck, CircleCheck } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import AppIcon from "../components/AppIcon.vue";
 import ApproveDialog from "../components/ApproveDialog.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DraftCard from "../components/DraftCard.vue";
 import DraftResult from "../components/DraftResult.vue";
 import EntryChange from "../components/EntryChange.vue";
+import KeyHint from "../components/KeyHint.vue";
 import MessageBox from "../components/MessageBox.vue";
 import PageState from "../components/PageState.vue";
+import { useEntryList } from "../composables/useEntryList.ts";
+import { useLayer } from "../composables/useLayer.ts";
 import { usePolling } from "../composables/usePolling.ts";
+import { announce } from "../lib/announce.ts";
+import type { Actions } from "../lib/commands.ts";
+import { afterRemoval } from "../lib/focus.ts";
 import {
   describeDraft,
   draftTitle,
   formatDateTime,
   STATUS_LABELS,
   statusLabel,
+  statusTone,
 } from "../lib/format.ts";
+import { guard, keyText } from "../lib/keys.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
 import { useDraftsStore } from "../stores/drafts.ts";
 import { useSettingsStore } from "../stores/settings.ts";
@@ -71,13 +82,143 @@ const forYou = computed(
 );
 const pinNeeded = computed(() => !!settings.settings?.approvalPinEnabled);
 
+/** The button and Ctrl+A both come here: approval is always asked once more. */
 async function approve(id: string): Promise<void> {
   if (!settings.settings) await settings.load();
-  const draft = store.find(id);
-  // Deleting, and anything behind a PIN, is confirmed first.
-  if (pinNeeded.value || draft?.operation === "delete") approving.value = [id];
-  else await store.approve(id);
+  approving.value = [id];
 }
+
+async function save(id: string): Promise<void> {
+  if (await store.saveEdit(id)) guard.changed();
+}
+
+const page = ref<{ $el: HTMLElement } | null>(null);
+const root = computed(() => page.value?.$el ?? null);
+const list = useEntryList(root);
+const focusEntry = async (id: string) => {
+  await nextTick();
+  document.getElementById(`entry-${id}`)?.focus();
+};
+/** Back to the entry the dialog was about, never on to another one. */
+function dialogGone(): void {
+  if (lastAsked) void focusEntry(lastAsked);
+}
+let lastAsked = "";
+watch(approving, (ids) => {
+  if (ids) lastAsked = ids.length === 1 ? ids[0]! : "";
+});
+
+async function dismiss(id: string): Promise<void> {
+  const index = list.items().findIndex((entry) => entry.dataset["id"] === id);
+  const count = list.items().length;
+  store.dismiss(id);
+  await nextTick();
+  if (list.items().length < count) list.focusAt(afterRemoval(index, count));
+  else void focusEntry(id);
+}
+
+/** A key press must not approve what has not been on screen down to its buttons. */
+function seenToTheEnd(entry: HTMLElement): boolean {
+  const actions = entry.querySelector("[data-actions]");
+  if (!actions) return false;
+  const foot = document.querySelector<HTMLElement>(".keybar")?.offsetHeight ?? 0;
+  if (actions.getBoundingClientRect().bottom <= window.innerHeight - foot + 1) return true;
+  actions.scrollIntoView({ block: "end" });
+  announce(`Check the whole entry, then press ${keyText("accept")} again.`);
+  return false;
+}
+
+function acceptOne(id: string, entry: HTMLElement): void {
+  if (!store.open[id]) return announce("Open the entry first, with Enter, and check it.");
+  if (!guard.settled() || !seenToTheEnd(entry)) return;
+  if (store.canApprove(id) || store.canFinish(id)) void approve(id);
+  else if (store.changedSinceSeen(id)) announce("This entry changed. Check the new version first.");
+  else announce("This entry cannot be approved yet.");
+}
+
+const discarding = ref("");
+/** One step back: the question, then the edit form, then the entry. */
+function back(id: string): void {
+  if (store.rejecting[id]) delete store.rejecting[id];
+  else if (store.editing[id]) {
+    if (store.isDirty(id)) discarding.value = id;
+    else store.cancelEdit(id);
+  } else {
+    store.toggle(id);
+    void focusEntry(id);
+  }
+}
+function discard(): void {
+  store.cancelEdit(discarding.value);
+  discarding.value = "";
+}
+
+function entryActions(target: HTMLElement | null): Actions {
+  if (!list.onList(target)) return {};
+  const actions = list.actions(target);
+  const entry = list.current(target);
+  const id = entry?.dataset["id"] ?? "";
+  const onEntry = !!entry && entry === target;
+
+  if (tab.value === "history") {
+    if (!entry) return actions;
+    const details = entry.querySelector("details");
+    if (onEntry) actions.open = { run: () => details && (details.open = true) };
+    if (details?.open) actions.back = { run: () => (details.open = false) };
+    return actions;
+  }
+
+  const draft = id ? store.find(id) : undefined;
+  if (entry && draft && store.open[id]) actions.back = { run: () => back(id) };
+  if (store.editing[id]) {
+    actions.accept = { run: () => void save(id), hint: "Save" };
+    return actions;
+  }
+  const chosen = selected.value;
+  if (chosen.length) {
+    actions.accept = {
+      hint: `Approve ${chosen.length} selected`,
+      run: () => guard.settled() && (approving.value = chosen),
+    };
+  }
+  if (!entry || !draft) return actions;
+  if (onEntry && !store.open[id]) {
+    actions.open = {
+      run: () => {
+        store.toggle(id);
+        void nextTick(() => entry.scrollIntoView({ block: "nearest" }));
+      },
+    };
+  }
+  if (draft.status !== "draft" && draft.status !== "unknown") return actions;
+  if (onEntry && store.open[id] && store.changedSinceSeen(id)) {
+    actions.open = {
+      hint: "I have checked it",
+      run: () => guard.settled() && store.markSeen(id),
+    };
+  }
+  if (onEntry && draft.status === "draft") {
+    actions.select = {
+      run: () => {
+        if (store.canApprove(id)) store.selected[id] = !store.selected[id];
+        else announce("Open the entry and check it before selecting it.");
+      },
+    };
+  }
+  if (!chosen.length) {
+    const hint = draft.status === "unknown" ? "Check and finish" : "Approve";
+    actions.accept = { hint, run: () => acceptOne(id, entry) };
+  }
+  if (draft.status === "draft" && draft.after && store.open[id]) {
+    actions.edit = { run: () => store.startEdit(id) };
+  }
+  actions.remove = {
+    hint: "Reject",
+    run: () => guard.settled() && store.askReject(id),
+  };
+  return actions;
+}
+useLayer({ actions: entryActions });
 
 function loadHistory(more = false): void {
   const filter: { status?: DraftStatus; company?: string } = {};
@@ -85,6 +226,11 @@ function loadHistory(more = false): void {
   if (company.value) filter.company = company.value;
   void store.loadHistory(filter, more);
 }
+watch(
+  () => route.query["tab"],
+  (wanted) => (tab.value = wanted === "history" ? "history" : "waiting"),
+  { immediate: true },
+);
 watch([tab, company, historyStatus], () => {
   if (tab.value === "history") loadHistory();
 });
@@ -105,17 +251,19 @@ watch(
       linkProblem.value = "The entry in your link was already handled. Its result is shown below.";
     }
     await nextTick();
-    document.getElementById(`entry-${id}`)?.scrollIntoView();
+    const entry = document.getElementById(`entry-${id}`);
+    entry?.focus({ preventScroll: true });
+    entry?.scrollIntoView();
   },
   { immediate: true },
 );
 </script>
 
 <template>
-  <q-page class="page">
+  <q-page ref="page" class="page">
     <h1>Approvals</h1>
     <div class="toolbar">
-      <q-tabs v-model="tab" no-caps inline-label align="left">
+      <q-tabs v-model="tab" no-caps inline-label dense align="left">
         <q-tab name="waiting" :label="`Waiting (${forYou})`" />
         <q-tab name="history" label="History" />
       </q-tabs>
@@ -153,15 +301,24 @@ watch(
     >
       <section v-if="unsure.length" aria-labelledby="unsure">
         <h2 id="unsure">Not finished: please look at these</h2>
-        <DraftCard v-for="draft in unsure" :key="draft.id" :draft="draft" @approve="approve" />
+        <DraftCard
+          v-for="draft in unsure"
+          :key="draft.id"
+          :draft="draft"
+          @approve="approve"
+          @save="save"
+          @dismiss="dismiss"
+        />
       </section>
 
-      <MessageBox v-if="!waiting.length && !unsure.length" kind="success">
-        Nothing is waiting for you. When an AI app prepares an entry, it appears here by itself.
-      </MessageBox>
+      <div v-if="!waiting.length && !unsure.length" class="empty" role="status">
+        <AppIcon :icon="CircleCheck" :size="28" />
+        <h2>Nothing is waiting for you</h2>
+        <p>When an AI app prepares an entry, it appears here by itself.</p>
+      </div>
       <template v-if="waiting.length">
         <div class="bulk">
-          <span>
+          <span class="muted">
             {{
               selected.length
                 ? `${selected.length} selected`
@@ -172,13 +329,22 @@ watch(
             unelevated
             no-caps
             color="primary"
-            icon="done_all"
-            :label="`Approve selected (${selected.length})`"
             :disable="!selected.length"
             @click="approving = selected"
-          />
+          >
+            <AppIcon :icon="CheckCheck" />
+            <span>Approve selected ({{ selected.length }})</span>
+            <KeyHint v-if="selected.length" id="accept" />
+          </q-btn>
         </div>
-        <DraftCard v-for="draft in waiting" :key="draft.id" :draft="draft" @approve="approve" />
+        <DraftCard
+          v-for="draft in waiting"
+          :key="draft.id"
+          :draft="draft"
+          @approve="approve"
+          @save="save"
+          @dismiss="dismiss"
+        />
         <p v-if="store.waitingTotal > 200" class="muted">
           Showing 200 of {{ store.waitingTotal }}. Approve or reject some to see the rest.
         </p>
@@ -191,14 +357,25 @@ watch(
       :error="store.historyError"
       @retry="loadHistory()"
     >
-      <p v-if="!store.history.length" class="muted">Nothing here yet.</p>
-      <article v-for="draft in store.history" :key="draft.id" class="card">
-        <h3>
+      <div v-if="!store.history.length" class="empty">
+        <h2>Nothing here yet</h2>
+        <p>Entries you approve or reject are listed here.</p>
+      </div>
+      <article
+        v-for="draft in store.history"
+        :key="draft.id"
+        data-entry
+        tabindex="0"
+        class="card entry-card"
+        :class="`entry-card--${draft.operation}`"
+        :aria-label="`${draftTitle(draft)} ${describeDraft(draft)} ${statusLabel(draft)}`"
+      >
+        <h3 class="card__title">
           <span class="chip" :class="`chip--${draft.operation}`">{{ draftTitle(draft) }}</span>
-          <span class="chip" :class="`chip--${draft.status}`">{{ statusLabel(draft) }}</span>
+          <span class="chip" :class="`chip--${statusTone(draft)}`">{{ statusLabel(draft) }}</span>
         </h3>
-        <div>{{ describeDraft(draft) }}</div>
-        <div class="muted">
+        <div class="figures">{{ describeDraft(draft) }}</div>
+        <div class="meta">
           {{ draft.company }} · Asked by {{ draft.originClient }} ·
           {{ formatDateTime(draft.updatedAt) }}
         </div>
@@ -218,6 +395,20 @@ watch(
       />
     </PageState>
 
-    <ApproveDialog :ids="approving" :pin-needed="pinNeeded" @close="approving = null" />
+    <ApproveDialog
+      :ids="approving"
+      :pin-needed="pinNeeded"
+      @close="approving = null"
+      @hidden="dialogGone"
+    />
+    <ConfirmDialog
+      :open="!!discarding"
+      title="Discard your changes?"
+      confirm-label="Discard"
+      @cancel="discarding = ''"
+      @confirm="discard"
+    >
+      <p>What you typed in this entry is not saved yet.</p>
+    </ConfirmDialog>
   </q-page>
 </template>

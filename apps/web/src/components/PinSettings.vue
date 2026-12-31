@@ -39,7 +39,7 @@ async function save(newPin: string | null): Promise<void> {
       {{ enabled ? "A PIN is set." : "No PIN is set." }} With a PIN, nobody can approve an entry
       without typing it.
     </p>
-    <form class="pin" @submit.prevent="canSave && save(next)">
+    <form class="pin" data-accept @submit.prevent="canSave && save(next)">
       <q-input
         v-if="enabled"
         v-model="current"

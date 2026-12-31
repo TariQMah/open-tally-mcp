@@ -104,5 +104,15 @@ export function describeDraft(draft: Draft): string {
 export const notInTally = (draft: Draft): boolean =>
   draft.status === "unknown" && draft.tallyResult?.notInTally === true;
 
-export const statusLabel = (draft: Draft): string =>
-  notInTally(draft) ? "Not in Tally" : STATUS_LABELS[draft.status];
+/** Tally saved it, but not quite as it was asked. */
+export const savedDifferently = (draft: Draft): boolean =>
+  draft.status === "posted" && draft.tallyResult?.ok === false;
+
+export function statusLabel(draft: Draft): string {
+  if (notInTally(draft)) return "Not in Tally";
+  return savedDifferently(draft) ? "Saved, check in Tally" : STATUS_LABELS[draft.status];
+}
+
+/** The colour of the status: a warning where the status alone would look like success. */
+export const statusTone = (draft: Draft): string =>
+  savedDifferently(draft) ? "unknown" : draft.status;

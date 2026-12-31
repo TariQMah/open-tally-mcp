@@ -3,12 +3,15 @@
 import type { Draft } from "@otm/shared";
 import { computed, ref, watch } from "vue";
 
+import { useConfirmGuard } from "../composables/useConfirmGuard.ts";
+import { useLayer } from "../composables/useLayer.ts";
 import { describeDraft, draftTitle } from "../lib/format.ts";
+import { guard } from "../lib/keys.ts";
 import { useDraftsStore } from "../stores/drafts.ts";
 import MessageBox from "./MessageBox.vue";
 
 const props = defineProps<{ ids: string[] | null; pinNeeded: boolean }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; hidden: [] }>();
 const store = useDraftsStore();
 
 const pin = ref("");
@@ -42,12 +45,19 @@ const confirmLabel = computed(() => {
   return deletes.value ? "Approve deletion" : "Approve";
 });
 
+const mayConfirm = useConfirmGuard(() => props.ids !== null);
+const ready = () =>
+  !!entries.value.length && (!props.pinNeeded || /^\d{4,8}$/.test(pin.value)) && !working.value;
+
 async function confirm(): Promise<void> {
-  if (working.value) return;
+  // A second, separate press: never the one that opened the dialog, nor its double.
+  if (!ready() || !mayConfirm()) return;
+  guard.changed();
   working.value = true;
   problems.value = [];
   const ids = entries.value.map((draft) => draft.id);
   const results = await store.approveMany(ids, props.pinNeeded ? pin.value : undefined);
+  guard.changed();
   working.value = false;
   pin.value = "";
   const failed = results.flatMap(({ outcome }) => (outcome.ok ? [] : [outcome]));
@@ -60,10 +70,16 @@ async function confirm(): Promise<void> {
     );
   } else emit("close");
 }
+
+const action = () => ({ run: () => void confirm(), hint: confirmLabel.value });
+useLayer({
+  dialog: true,
+  actions: () => (props.ids ? { accept: action(), open: action() } : {}),
+});
 </script>
 
 <template>
-  <q-dialog v-model="show" :persistent="working">
+  <q-dialog v-model="show" :persistent="working" @hide="emit('hidden')">
     <q-card class="dialog">
       <q-card-section>
         <h2 class="dialog__title">
@@ -92,7 +108,7 @@ async function confirm(): Promise<void> {
           {{ problem }}
         </MessageBox>
       </q-card-section>
-      <form @submit.prevent="confirm">
+      <form data-accept @submit.prevent="confirm">
         <q-card-section v-if="pinNeeded">
           <q-input
             v-model="pin"
@@ -105,6 +121,10 @@ async function confirm(): Promise<void> {
             label="Approval PIN"
           />
         </q-card-section>
+        <p class="muted dialog__keys">
+          <kbd class="key">Enter</kbd> or <kbd class="key">Ctrl+A</kbd> confirms,
+          <kbd class="key">Esc</kbd> cancels.
+        </p>
         <q-card-actions align="right">
           <q-btn flat no-caps label="Cancel" :disable="working" @click="show = false" />
           <q-btn

@@ -18,7 +18,7 @@ import { ApiFailure, messageOf, query, request } from "../api/client.ts";
 import { type LedgerForm, toLedgerForm, toLedgerInput } from "../lib/ledgerForm.ts";
 import { toVoucherForm, toVoucherInput, type VoucherForm } from "../lib/voucherForm.ts";
 
-export type Editing = { revision: number; errors: string[] } & (
+export type Editing = { revision: number; errors: string[]; original: string } & (
   { target: "voucher"; form: VoucherForm } | { target: "ledger"; form: LedgerForm }
 );
 
@@ -52,6 +52,8 @@ export const useDraftsStore = defineStore("drafts", () => {
   const selected = ref<Record<string, boolean>>({});
   const editing = ref<Record<string, Editing>>({});
   const busy = ref<Record<string, boolean>>({});
+  /** Entries for which "reject?" is being asked. */
+  const rejecting = ref<Record<string, boolean>>({});
   const notices = ref<Record<string, Notice>>({});
   /** Approved or rejected here: stays on screen with its result until dismissed. */
   const handled = ref<Record<string, boolean>>({});
@@ -126,6 +128,7 @@ export const useDraftsStore = defineStore("drafts", () => {
   function toggle(id: string): void {
     if (open.value[id]) {
       delete open.value[id];
+      delete rejecting.value[id];
       return;
     }
     open.value[id] = true;
@@ -189,6 +192,7 @@ export const useDraftsStore = defineStore("drafts", () => {
     }
     busy.value[id] = true;
     delete notices.value[id];
+    const shown = new Set(find(id)?.validationMessages.map((item) => item.message));
     try {
       const body = pin ? { revision, pin } : { revision };
       const answer = await request("POST", `${address(id)}/approve`, DraftResponseSchema, body);
@@ -204,11 +208,15 @@ export const useDraftsStore = defineStore("drafts", () => {
       if (status === 409) {
         await reload(id);
         open.value[id] = true;
-        const changed = find(id)?.revision !== revision;
-        notices.value[id] = {
-          kind: "warning",
-          text: changed ? CHANGED_TEXT : message,
-        };
+        const now = find(id);
+        const added = (now?.validationMessages ?? []).filter((item) => !shown.has(item.message));
+        // A warning that appeared since, such as a likely second copy, is said outright.
+        const changed = now?.revision !== revision ? CHANGED_TEXT : message;
+        const text = added.length
+          ? `Nothing was posted. New warning: ${added.map((item) => item.message).join(" ")} ` +
+            "Check the entry again, then approve it if it is right."
+          : changed;
+        notices.value[id] = { kind: "warning", text };
       } else if (status === 503) {
         // Tally could not be asked, so the app did not post anything.
         await reload(id);
@@ -261,6 +269,7 @@ export const useDraftsStore = defineStore("drafts", () => {
       handled.value[id] = true;
       delete selected.value[id];
       delete editing.value[id];
+      delete rejecting.value[id];
       return true;
     } catch (failure) {
       await reload(id);
@@ -275,12 +284,30 @@ export const useDraftsStore = defineStore("drafts", () => {
     const draft = find(id);
     if (!draft || draft.status !== "draft") return;
     delete selected.value[id];
+    delete rejecting.value[id];
     const base = { revision: draft.revision, errors: [] };
     if (draft.target === "voucher" && draft.after) {
-      editing.value[id] = { ...base, target: "voucher", form: toVoucherForm(draft.after) };
+      const form = toVoucherForm(draft.after);
+      editing.value[id] = { ...base, original: JSON.stringify(form), target: "voucher", form };
     } else if (draft.target === "ledger" && draft.after) {
-      editing.value[id] = { ...base, target: "ledger", form: toLedgerForm(draft.after) };
+      const form = toLedgerForm(draft.after);
+      editing.value[id] = { ...base, original: JSON.stringify(form), target: "ledger", form };
     }
+  }
+
+  /** True when the edit form holds something the user typed. */
+  const isDirty = (id: string): boolean => {
+    const edit = editing.value[id];
+    return !!edit && JSON.stringify(edit.form) !== edit.original;
+  };
+
+  /** Shows the question before rejecting. Nothing is sent yet. */
+  function askReject(id: string): void {
+    const draft = find(id);
+    if (!draft || (draft.status !== "draft" && draft.status !== "unknown")) return;
+    if (editing.value[id] || busy.value[id]) return;
+    if (!open.value[id]) toggle(id);
+    rejecting.value[id] = true;
   }
 
   function cancelEdit(id: string): void {
@@ -388,6 +415,9 @@ export const useDraftsStore = defineStore("drafts", () => {
     selectedIds,
     editing,
     busy,
+    rejecting,
+    askReject,
+    isDirty,
     notices,
     handled,
     history,

@@ -87,14 +87,18 @@ export const useLogStore = defineStore("log", () => {
   );
 
   const removeError = ref("");
+  /** What could not be removed, when the app says so. */
+  const removeNote = ref("");
 
   /** Returns how many were deleted, or `null` if it did not work. */
   async function remove(body: LogDeleteRequest): Promise<number | null> {
     if (loading.value) return null;
     removeError.value = "";
+    removeNote.value = "";
     try {
       const answer = await request("POST", "/api/log/delete", LogDeleteResponseSchema, body);
       await load();
+      removeNote.value = answer.message ?? "";
       return answer.deleted;
     } catch (failure) {
       removeError.value = messageOf(failure);
@@ -104,6 +108,7 @@ export const useLogStore = defineStore("log", () => {
 
   return {
     removeError,
+    removeNote,
     entries,
     total,
     error,

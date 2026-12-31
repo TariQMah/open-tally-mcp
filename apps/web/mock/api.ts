@@ -38,7 +38,14 @@ const DEMO_GROUPS: [string, string][] = [
   ["Sundry Debtors", "Current Assets"],
 ];
 
-export type Scenario = "ok" | "tally-closed" | "no-company" | "empty";
+export type Scenario =
+  | "ok"
+  | "tally-closed"
+  | "no-company"
+  | "empty"
+  /** Approval finds a likely second copy; Tally saves it differently; a log file stays. */
+  | "duplicate"
+  | "differs";
 
 const fail = (status: number, message: string) => Response.json({ error: { message } }, { status });
 
@@ -93,9 +100,21 @@ export function createMockApi() {
       if (state.pin !== null && request.pin !== state.pin) return fail(403, "That PIN is wrong.");
       if (request.revision !== draft.revision) return fail(409, "This entry was edited.");
       if (state.scenario === "tally-closed") return fail(503, "Tally did not answer.");
+      const twin = "This may be a duplicate: Tally already has an entry like it.";
+      const warned = draft.validationMessages.some((item) => item.message === twin);
+      if (state.scenario === "duplicate" && !warned) {
+        const warning = { level: "warning", message: twin };
+        save({
+          revision: draft.revision + 1,
+          validationMessages: [...draft.validationMessages, warning],
+        });
+        return fail(409, "This may now be a duplicate. Nothing was posted.");
+      }
+      const differs = state.scenario === "differs";
+      const message = differs ? "Tally gave it another date." : "Tally accepted the entry.";
       return save({
         status: "posted",
-        tallyResult: { ok: true, message: "Tally accepted the entry.", voucherNumber: "31" },
+        tallyResult: { ok: !differs, message, voucherNumber: "31" },
       });
     }
     const edit = DraftEditRequestSchema.safeParse(body);
@@ -211,7 +230,9 @@ export function createMockApi() {
         if ("before" in which) return entry.at >= which.before;
         return false;
       });
-      return Response.json({ deleted: before - state.log.length });
+      const stayed = state.scenario === "differs" ? "An old log file could not be removed." : "";
+      const deleted = before - state.log.length;
+      return Response.json({ deleted, ...(stayed && { message: stayed }) });
     }
     if (area === "log") {
       const filter = LogListQuerySchema.parse(params);

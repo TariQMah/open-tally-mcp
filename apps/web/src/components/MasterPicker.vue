@@ -2,6 +2,8 @@
 /** Choose a ledger or group by typing part of its name. Any text can still be typed. */
 import { computed, ref, watch } from "vue";
 
+import type { QSelect } from "quasar";
+
 import { type Choice, type MasterKind, searchMasters } from "../lib/masters.ts";
 
 const props = defineProps<{
@@ -27,14 +29,24 @@ const hint = computed(() => {
   return chosen.value?.name === props.modelValue ? `Under ${chosen.value.under}` : "";
 });
 
-async function find(text: string, done: (change: () => void) => void): Promise<void> {
+type Done = (change: () => void, after?: (select: QSelect) => void) => void;
+
+async function find(text: string, done: Done): Promise<void> {
   const round = ++asked;
   const found = await searchMasters(props.kind, props.company, text);
   if (round !== asked) return;
-  done(() => {
-    closed.value = found === null;
-    options.value = found ?? [];
-  });
+  done(
+    () => {
+      closed.value = found === null;
+      options.value = found ?? [];
+    },
+    // As in Tally, the first match is marked while typing, so that Enter takes it.
+    (select) => {
+      if (!text.trim() || !found?.length) return;
+      const same = found.findIndex((item) => item.name.toLowerCase() === text.trim().toLowerCase());
+      select.setOptionIndex(Math.max(same, 0));
+    },
+  );
 }
 
 function pick(value: unknown): void {
@@ -51,6 +63,7 @@ function pick(value: unknown): void {
     use-input
     fill-input
     hide-selected
+    disable-tab-selection
     :input-debounce="250"
     :label="label"
     :hint="hint"

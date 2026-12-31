@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { type Note, NOTE_MAX_LENGTH } from "@otm/shared";
-import { computed, ref } from "vue";
+import { Pencil, Trash2 } from "@lucide/vue";
+import { computed, nextTick, ref } from "vue";
 
+import { useLayer } from "../composables/useLayer.ts";
+import type { Actions } from "../lib/commands.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
+import AppIcon from "./AppIcon.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import MessageBox from "./MessageBox.vue";
 
@@ -33,10 +37,32 @@ async function remove(): Promise<void> {
   removing.value = null;
   if (note) await store.remove(note.id);
 }
+
+const root = ref<HTMLElement | null>(null);
+const focusNote = async (id: string) => {
+  await nextTick();
+  root.value?.querySelector<HTMLElement>(`[data-note="${CSS.escape(id)}"]`)?.focus();
+};
+function stopEditing(): void {
+  const id = editingId.value;
+  editingId.value = "";
+  void focusNote(id);
+}
+function noteActions(target: HTMLElement | null): Actions {
+  const id = target?.closest<HTMLElement>("[data-note]")?.dataset["note"];
+  const note = accepted.value.find((item) => item.id === id);
+  if (!note) return {};
+  if (editingId.value === note.id) return { back: { run: stopEditing } };
+  return {
+    edit: { run: () => startEdit(note) },
+    remove: { hint: "Delete note", run: () => (removing.value = note) },
+  };
+}
+useLayer({ actions: noteActions, within: () => root.value });
 </script>
 
 <template>
-  <div>
+  <div ref="root">
     <MessageBox v-if="store.noteError" kind="error" class="q-mb-sm">
       {{ store.noteError }}
     </MessageBox>
@@ -64,8 +90,14 @@ async function remove(): Promise<void> {
       No notes yet. For example: “Petrol goes to Vehicle Expenses”.
     </p>
     <ul class="notes">
-      <li v-for="note in accepted" :key="note.id">
-        <form v-if="editingId === note.id" class="notes__form" @submit.prevent="save">
+      <li
+        v-for="note in accepted"
+        :key="note.id"
+        :data-note="note.id"
+        data-entry
+        :tabindex="editingId === note.id ? -1 : 0"
+      >
+        <form v-if="editingId === note.id" class="notes__form" data-accept @submit.prevent="save">
           <q-input
             v-model="editText"
             outlined
@@ -80,27 +112,25 @@ async function remove(): Promise<void> {
         </form>
         <template v-else>
           <div class="notes__text">{{ note.text }}</div>
+          <q-btn flat round dense :aria-label="`Edit note: ${note.text}`" @click="startEdit(note)">
+            <AppIcon :icon="Pencil" />
+            <q-tooltip>Edit (Ctrl+Enter)</q-tooltip>
+          </q-btn>
           <q-btn
             flat
             round
             dense
-            icon="edit"
-            :aria-label="`Edit note: ${note.text}`"
-            @click="startEdit(note)"
-          />
-          <q-btn
-            flat
-            round
-            dense
-            icon="delete"
             :aria-label="`Delete note: ${note.text}`"
             @click="removing = note"
-          />
+          >
+            <AppIcon :icon="Trash2" />
+            <q-tooltip>Delete (Alt+D)</q-tooltip>
+          </q-btn>
         </template>
       </li>
     </ul>
 
-    <form class="notes__form" @submit.prevent="add">
+    <form class="notes__form" data-accept @submit.prevent="add">
       <q-input
         v-model="added"
         outlined

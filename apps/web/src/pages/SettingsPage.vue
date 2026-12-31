@@ -131,7 +131,7 @@ async function saveAddress(): Promise<void> {
         <details class="card">
           <summary>Advanced: where Tally is</summary>
           <p>Change this only if TallyPrime runs on another computer or uses another port.</p>
-          <form class="address" @submit.prevent="saveAddress">
+          <form class="address" data-accept @submit.prevent="saveAddress">
             <q-input v-model="host" outlined dense label="Computer name or IP address" />
             <q-input v-model="port" outlined dense inputmode="numeric" label="Port" />
             <q-btn outline no-caps type="submit" label="Save address" :loading="store.saving" />

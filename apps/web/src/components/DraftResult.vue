@@ -2,14 +2,18 @@
 /** What happened to an entry that is no longer waiting. */
 import type { Draft } from "@otm/shared";
 
-import { notInTally } from "../lib/format.ts";
+import { notInTally, savedDifferently } from "../lib/format.ts";
 import MessageBox from "./MessageBox.vue";
 
 defineProps<{ draft: Draft }>();
 </script>
 
 <template>
-  <MessageBox v-if="draft.status === 'posted'" kind="success" class="q-mt-sm">
+  <MessageBox v-if="savedDifferently(draft)" kind="warning" class="q-mt-sm">
+    <strong>Saved in Tally, but not exactly as asked. Check it in Tally.</strong>
+    <div>{{ draft.tallyResult?.message }}</div>
+  </MessageBox>
+  <MessageBox v-else-if="draft.status === 'posted'" kind="success" class="q-mt-sm">
     <strong>Saved in Tally.</strong> {{ draft.tallyResult?.message }}
     <span v-if="draft.tallyResult?.voucherNumber">
       Voucher number {{ draft.tallyResult.voucherNumber }}.

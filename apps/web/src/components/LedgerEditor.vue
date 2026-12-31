@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { RegistrationTypeSchema } from "@otm/shared";
+import { ref } from "vue";
 
+import { useFieldFlow } from "../composables/useFieldFlow.ts";
 import { REGISTRATION_LABELS } from "../lib/format.ts";
 import type { LedgerForm } from "../lib/ledgerForm.ts";
 import MasterPicker from "./MasterPicker.vue";
 
 // The form object belongs to the store and is edited in place, so a refresh cannot lose it.
 defineProps<{ form: LedgerForm; company: string }>();
+
+const root = ref<HTMLElement | null>(null);
+const flow = useFieldFlow(root);
 
 const registrations = [
   { value: "", label: "Not set" },
@@ -24,7 +29,7 @@ const sides = [
 </script>
 
 <template>
-  <div class="fields">
+  <div ref="root" class="fields editor" @keydown.capture="flow.onKeydown">
     <!-- eslint-disable vue/no-mutating-props -->
     <q-input v-model="form.name" outlined dense label="Ledger name" />
     <MasterPicker v-model="form.group" kind="group" :company="company" label="Group" />

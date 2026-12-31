@@ -1,17 +1,43 @@
 <script setup lang="ts">
 import { checkBalance, type Draft, formatMoney } from "@otm/shared";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FilePen,
+  FilePlus2,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  X,
+} from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 
-import { draftTitle, formatDate, formatDateTime, notInTally, statusLabel } from "../lib/format.ts";
+import { useConfirmGuard } from "../composables/useConfirmGuard.ts";
+import {
+  draftTitle,
+  formatDate,
+  formatDateTime,
+  notInTally,
+  statusLabel,
+  statusTone,
+} from "../lib/format.ts";
+import { ariaKeys, guard } from "../lib/keys.ts";
 import { hasErrors, useDraftsStore } from "../stores/drafts.ts";
+import AppIcon from "./AppIcon.vue";
 import DraftResult from "./DraftResult.vue";
 import EntryChange from "./EntryChange.vue";
+import KeyHint from "./KeyHint.vue";
 import LedgerEditor from "./LedgerEditor.vue";
 import MessageBox from "./MessageBox.vue";
 import VoucherEditor from "./VoucherEditor.vue";
 
 const props = defineProps<{ draft: Draft }>();
-defineEmits<{ approve: [id: string] }>();
+const emit = defineEmits<{
+  approve: [id: string];
+  save: [id: string];
+  dismiss: [id: string];
+}>();
 const store = useDraftsStore();
 
 const id = computed(() => props.draft.id);
@@ -21,33 +47,39 @@ const busy = computed(() => !!store.busy[id.value]);
 const notice = computed(() => store.notices[id.value]);
 const changed = computed(() => store.changedSinceSeen(id.value));
 const waiting = computed(() => props.draft.status === "draft");
+const rejecting = computed(() => !!store.rejecting[id.value]);
+const icon = computed(
+  () => ({ create: FilePlus2, alter: FilePen, delete: Trash2 })[props.draft.operation],
+);
 
-const rejecting = ref(false);
 const reason = ref("");
+const mayReject = useConfirmGuard(() => rejecting.value);
 watch(waiting, (now) => {
-  if (!now) rejecting.value = false;
+  if (!now && props.draft.status !== "unknown") delete store.rejecting[id.value];
 });
 
 const root = ref<HTMLElement | null>(null);
-const focusOn = async (selector: string) => {
+async function focusOn(selector?: string): Promise<void> {
   await nextTick();
-  root.value?.querySelector<HTMLElement>(selector)?.focus();
-};
+  const target = selector ? root.value?.querySelector<HTMLElement>(selector) : root.value;
+  target?.focus();
+}
 watch(
   () => !!edit.value,
-  (editing) => {
-    void focusOn(editing ? ".editor input, .fields input" : "[data-approve]");
-  },
+  (editing) => void focusOn(editing ? "[data-first] input, .editor input" : undefined),
 );
 watch(
   () => props.draft.status,
   () => {
     // Only if the focus was lost with the button that had it.
-    if (store.handled[id.value] && document.activeElement === document.body) void focusOn("h3");
+    if (store.handled[id.value] && document.activeElement === document.body) void focusOn();
   },
 );
 watch(rejecting, (now) => {
-  if (!now) void focusOn("[data-reject]");
+  if (!now) {
+    reason.value = "";
+    void focusOn();
+  } else void focusOn(".reject input");
 });
 
 const voucher = computed(() => {
@@ -67,10 +99,10 @@ const summary = computed(() => {
 });
 
 async function reject(): Promise<void> {
-  if (await store.reject(id.value, reason.value)) {
-    rejecting.value = false;
-    reason.value = "";
-  }
+  if (!mayReject()) return;
+  guard.changed();
+  await store.reject(id.value, reason.value);
+  guard.changed();
 }
 </script>
 
@@ -78,44 +110,54 @@ async function reject(): Promise<void> {
   <article
     :id="`entry-${draft.id}`"
     ref="root"
-    class="card"
-    :class="{ 'card--delete': draft.operation === 'delete' }"
-    :aria-label="`${draftTitle(draft)} ${summary.text}`"
+    data-entry
+    :data-id="draft.id"
+    tabindex="0"
+    class="card entry-card"
+    :class="[`entry-card--${draft.operation}`, { 'entry-card--open': isOpen }]"
+    :aria-label="`${draftTitle(draft)} ${summary.amount} ${summary.date} ${summary.text}`"
   >
-    <header class="card__head">
-      <q-checkbox
-        v-if="waiting"
-        :model-value="!!store.selected[draft.id]"
-        :disable="!store.canApprove(draft.id)"
-        :aria-label="`Select ${draftTitle(draft)} ${summary.amount} for approval together`"
-        @update:model-value="store.selected[draft.id] = $event"
-      >
-        <q-tooltip v-if="!store.canApprove(draft.id)">Open and check the entry first</q-tooltip>
-      </q-checkbox>
-      <div class="card__summary">
-        <h3 tabindex="-1">
-          <span class="chip" :class="`chip--${draft.operation}`">{{ draftTitle(draft) }}</span>
-          <span v-if="summary.amount" class="card__amount">{{ summary.amount }}</span>
-          <span v-if="summary.date">{{ summary.date }}</span>
-          <span v-if="!waiting" class="chip" :class="`chip--${draft.status}`">
-            {{ statusLabel(draft) }}
-          </span>
-        </h3>
-        <div class="card__ledgers">{{ summary.text }}</div>
-        <div class="muted">
+    <header class="row-head">
+      <div class="row-head__pick">
+        <q-checkbox
+          v-if="waiting"
+          dense
+          :model-value="!!store.selected[draft.id]"
+          :disable="!store.canApprove(draft.id)"
+          :aria-label="`Select ${draftTitle(draft)} ${summary.amount} for approval together`"
+          @update:model-value="store.selected[draft.id] = $event"
+        >
+          <q-tooltip v-if="!store.canApprove(draft.id)">Open and check the entry first</q-tooltip>
+        </q-checkbox>
+      </div>
+      <div class="row-head__kind">
+        <span class="chip" :class="`chip--${draft.operation}`">
+          <AppIcon :icon="icon" :size="14" />{{ draftTitle(draft) }}
+        </span>
+        <span v-if="!waiting" class="chip" :class="`chip--${statusTone(draft)}`">
+          {{ statusLabel(draft) }}
+        </span>
+      </div>
+      <div class="row-head__main">
+        <h3 class="row-head__title">{{ summary.text }}</h3>
+        <div class="meta">
           {{ draft.company }} · Asked by {{ draft.originClient }} ·
           {{ formatDateTime(draft.createdAt) }}
         </div>
       </div>
+      <div class="row-head__date">{{ summary.date }}</div>
+      <div class="row-head__amount">{{ summary.amount }}</div>
       <q-btn
-        outline
+        flat
         no-caps
-        :icon="isOpen ? 'expand_less' : 'expand_more'"
-        :label="isOpen ? 'Close' : waiting ? 'Open to check' : 'Details'"
+        class="row-head__toggle"
         :aria-expanded="isOpen"
         :disable="!!edit"
         @click="store.toggle(draft.id)"
-      />
+      >
+        <AppIcon :icon="isOpen ? ChevronUp : ChevronDown" />
+        <span>{{ isOpen ? "Close" : waiting ? "Open to check" : "Details" }}</span>
+      </q-btn>
     </header>
 
     <DraftResult :draft="draft" />
@@ -157,6 +199,8 @@ async function reject(): Promise<void> {
           :form="edit.form"
           :company="draft.company"
           :fixed-type="draft.operation === 'alter'"
+          :before="draft.target === 'voucher' ? draft.before : null"
+          :locked="draft.lockedLedgers"
         />
         <LedgerEditor v-else :form="edit.form" :company="draft.company" />
         <MessageBox v-if="edit.errors.length" kind="error" class="q-mt-md">
@@ -164,19 +208,24 @@ async function reject(): Promise<void> {
             <li v-for="error in edit.errors" :key="error">{{ error }}</li>
           </ul>
         </MessageBox>
-        <div class="actions">
+        <div class="actions" data-actions>
           <q-btn
+            data-save
             unelevated
             no-caps
             color="primary"
-            label="Save changes"
             :loading="busy"
             :disable="edit.revision !== draft.revision || !waiting"
-            @click="store.saveEdit(draft.id)"
-          />
-          <q-btn flat no-caps label="Discard my changes" @click="store.cancelEdit(draft.id)" />
+            :aria-keyshortcuts="ariaKeys('accept')"
+            @click="emit('save', draft.id)"
+          >
+            <AppIcon :icon="Check" /><span>Save changes</span><KeyHint id="accept" />
+          </q-btn>
+          <q-btn flat no-caps @click="store.cancelEdit(draft.id)">
+            <span>Discard my changes</span><KeyHint id="back" />
+          </q-btn>
+          <span class="muted">Saving does not post anything. You still approve it afterwards.</span>
         </div>
-        <p class="muted">Saving does not post anything. You still approve it afterwards.</p>
       </template>
 
       <template v-else>
@@ -188,56 +237,74 @@ async function reject(): Promise<void> {
         </MessageBox>
         <EntryChange :operation="draft.operation" :before="draft.before" :after="draft.after" />
 
-        <template v-if="waiting">
-          <form v-if="rejecting" class="reject" @submit.prevent="reject">
-            <q-input
-              v-model="reason"
-              outlined
-              dense
-              autofocus
-              maxlength="500"
-              label="Reason for rejecting (optional)"
-            />
-            <q-btn
-              unelevated
-              no-caps
-              type="submit"
-              color="negative"
-              label="Reject entry"
-              :loading="busy"
-            />
-            <q-btn flat no-caps label="Keep it" @click="rejecting = false" />
-          </form>
-          <div v-else class="actions">
+        <form
+          v-if="rejecting && (waiting || draft.status === 'unknown')"
+          class="reject"
+          data-actions
+          data-accept
+          @submit.prevent="reject"
+        >
+          <p class="reject__ask">
+            {{
+              waiting || notInTally(draft)
+                ? "Reject this entry? Nothing is changed in Tally."
+                : "Give up on this entry? Look in Tally first: it may be saved there."
+            }}
+          </p>
+          <q-input
+            v-model="reason"
+            outlined
+            dense
+            maxlength="500"
+            label="Reason for rejecting (optional)"
+          />
+          <q-btn
+            unelevated
+            no-caps
+            type="submit"
+            color="negative"
+            :label="draft.status === 'unknown' && !notInTally(draft) ? 'Give up' : 'Reject entry'"
+            :loading="busy"
+          />
+          <q-btn flat no-caps label="Keep it" @click="delete store.rejecting[draft.id]" />
+        </form>
+
+        <template v-else-if="waiting">
+          <div class="actions" data-actions>
             <q-btn
               data-approve
               unelevated
               no-caps
               :color="draft.operation === 'delete' ? 'negative' : 'primary'"
-              :label="draft.operation === 'delete' ? 'Approve deletion' : 'Approve'"
-              icon="check"
               :loading="busy"
               :disable="!store.canApprove(draft.id)"
-              @click="$emit('approve', draft.id)"
-            />
+              :aria-keyshortcuts="ariaKeys('accept')"
+              @click="emit('approve', draft.id)"
+            >
+              <AppIcon :icon="Check" />
+              <span>{{ draft.operation === "delete" ? "Approve deletion" : "Approve" }}</span>
+              <KeyHint id="accept" />
+            </q-btn>
             <q-btn
               v-if="draft.after"
               outline
               no-caps
-              label="Edit"
-              icon="edit"
               :disable="busy"
+              :aria-keyshortcuts="ariaKeys('edit')"
               @click="store.startEdit(draft.id)"
-            />
+            >
+              <AppIcon :icon="Pencil" /><span>Edit</span><KeyHint id="edit" />
+            </q-btn>
             <q-btn
-              outline
+              flat
               no-caps
               data-reject
-              label="Reject"
-              icon="close"
               :disable="busy"
-              @click="rejecting = true"
-            />
+              :aria-keyshortcuts="ariaKeys('remove')"
+              @click="store.askReject(draft.id)"
+            >
+              <AppIcon :icon="X" /><span>Reject</span><KeyHint id="remove" />
+            </q-btn>
           </div>
           <p v-if="hasErrors(draft)" class="muted">
             Fix the problems above before approving.
@@ -246,24 +313,24 @@ async function reject(): Promise<void> {
         </template>
 
         <template v-else-if="draft.status === 'unknown'">
-          <div class="actions">
+          <div class="actions" data-actions>
             <q-btn
               unelevated
               no-caps
               color="primary"
-              icon="fact_check"
-              :label="notInTally(draft) ? 'Approve again' : 'Check Tally and finish'"
               :loading="busy"
               :disable="!store.canFinish(draft.id)"
-              @click="$emit('approve', draft.id)"
-            />
-            <q-btn
-              outline
-              no-caps
-              :label="notInTally(draft) ? 'Reject' : 'Give up on this entry'"
-              :disable="busy"
-              @click="store.reject(draft.id, '')"
-            />
+              @click="emit('approve', draft.id)"
+            >
+              <AppIcon :icon="RefreshCw" />
+              <span>{{ notInTally(draft) ? "Approve again" : "Check Tally and finish" }}</span>
+              <KeyHint id="accept" />
+            </q-btn>
+            <q-btn flat no-caps :disable="busy" @click="store.askReject(draft.id)">
+              <AppIcon :icon="X" />
+              <span>{{ notInTally(draft) ? "Reject" : "Give up on this entry" }}</span>
+              <KeyHint id="remove" />
+            </q-btn>
           </div>
           <p class="muted q-mt-sm">
             Tally is checked again first, so the entry is never saved twice.
@@ -273,7 +340,7 @@ async function reject(): Promise<void> {
     </div>
 
     <div v-if="store.handled[draft.id]" class="actions">
-      <q-btn flat no-caps label="Remove from this list" @click="store.dismiss(draft.id)" />
+      <q-btn flat no-caps label="Remove from this list" @click="emit('dismiss', draft.id)" />
     </div>
   </article>
 </template>

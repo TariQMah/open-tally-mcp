@@ -64,7 +64,6 @@ const ready = computed(() => !state.value.pinNeeded || /^\d{4,8}$/.test(pin.valu
       autocomplete="off"
       maxlength="8"
       label="Approval PIN"
-      @keyup.enter="ready && guard.confirm(pin)"
     />
     <MessageBox v-if="store.error" kind="error" class="q-mt-sm">{{ store.error }}</MessageBox>
   </ConfirmDialog>
