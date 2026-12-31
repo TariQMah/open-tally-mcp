@@ -1,7 +1,6 @@
 # Connect: research notes and handover
 
-All checked on 1 January 2027. **No Connect code has been written yet.** `GET /api/connect` still returns an empty
-list. "Verified" means read in official documentation or source code. Nothing has been confirmed by running an AI app
+All checked on 1 January 2027. State of the code is at the end. "Verified" means read in official documentation or source code. Nothing has been confirmed by running an AI app
 against our program.
 
 ## The command to put in settings files
@@ -128,3 +127,15 @@ process that exits at once, which `mcp/bridge.ts` now does (`spawnOutsideTree`).
 breakaway ([process.c](https://github.com/libuv/libuv/blob/v1.x/src/win/process.c)). Store (MSIX) Claude Desktop
 has not been checked. Starting through WMI (`Win32_Process.Create`) survived all three, but needs PowerShell and
 antivirus programs often flag it, so it was not used.
+
+## State at stop
+
+Done and committed: the go-between fix, and `apps/server/src/connect` (list, connect, disconnect) with the added
+optional fields in the shared `ConnectClient` schema. Its tests pass; access rights copying was also tried on Windows.
+
+Not done: the `/api/connect` routes (still an empty list; use `new Connect()` from `connect/service.ts`, and turn
+`ConnectError` into an HTTP error), skill install and refresh (`skillDir` is in `apps.ts`, nothing uses it), "Test
+it", and running the real `claude mcp add-json` against a temporary folder. No AI app has been tried.
+
+At stop, `bun check` failed only in `changes/service.test.ts`, another agent's unfinished work. No Connect files are
+left uncommitted.
