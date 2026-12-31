@@ -235,6 +235,18 @@ watch([tab, company, historyStatus], () => {
   if (tab.value === "history") loadHistory();
 });
 
+const whenLoaded = () =>
+  new Promise<void>((done) => {
+    if (store.loaded) return done();
+    const stop = watch(
+      () => store.loaded,
+      () => {
+        stop();
+        done();
+      },
+    );
+  });
+
 // A link from an AI app names one entry: open it, or say why it cannot be.
 const linkProblem = ref("");
 watch(
@@ -250,6 +262,8 @@ watch(
     if (result === "handled") {
       linkProblem.value = "The entry in your link was already handled. Its result is shown below.";
     }
+    // The entry is on screen only once the list has loaded.
+    await whenLoaded();
     await nextTick();
     const entry = document.getElementById(`entry-${id}`);
     entry?.focus({ preventScroll: true });

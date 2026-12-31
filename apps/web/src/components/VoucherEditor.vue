@@ -186,7 +186,7 @@ useLayer({ actions: lineActions, within: () => root.value });
           flat
           round
           dense
-          :disable="form.lines.length <= 2"
+          :disable="form.lines.length <= 2 || !!locks[index]"
           :aria-label="`Remove line ${index + 1}`"
           @click="removing = index"
         >
