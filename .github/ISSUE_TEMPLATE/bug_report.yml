@@ -1,0 +1,69 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public. Do not post real company data**: no company or party names, amounts,
+        GSTIN, PAN, bank details, Tally files, raw responses or logs from real books.
+        Check every screenshot and hide such details before attaching it.
+
+        For a security problem, do not use this form. Report it privately:
+        https://github.com/madrecha/open-tally-mcp/security/advisories/new
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you saw and what you expected. Use made-up names and amounts.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+  - type: input
+    id: version
+    attributes:
+      label: Open Tally MCP version or commit
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: For example, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: tallyprime
+    attributes:
+      label: TallyPrime version
+      description: Shown in TallyPrime under Help. Write "not used" if Tally was not involved.
+    validations:
+      required: true
+  - type: input
+    id: ai-app
+    attributes:
+      label: AI app
+      description: Name and version. Write "none" if no AI app was involved.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Read Only
+        - Write after Approval
+        - Direct Write
+        - Not sure or not applicable
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-real-data
+    attributes:
+      label: Before you send
+      options:
+        - label: I have checked that my text and screenshots contain no real company data.
+          required: true

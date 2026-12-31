@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest something the program should do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public. Do not post real company data.** Use made-up names and amounts.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the accounting task and how you do it today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the program to do?
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-real-data
+    attributes:
+      label: Before you send
+      options:
+        - label: I have checked that my text and screenshots contain no real company data.
+          required: true
