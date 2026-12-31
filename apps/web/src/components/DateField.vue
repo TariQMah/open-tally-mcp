@@ -34,7 +34,7 @@ const result = computed(() => parseDate(text.value, base || todayIso()));
 const error = computed(() => (result.value.ok ? "" : result.value.error));
 const hint = computed(() => {
   if (!result.value.ok) return "";
-  return result.value.iso ? longText(result.value.iso) : "Day-month-year, for example 1-4-2027";
+  return result.value.iso ? longText(result.value.iso) : "Day-month-year";
 });
 
 function send(value: string): void {

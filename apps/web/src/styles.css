@@ -65,6 +65,8 @@ body.body--dark {
   --warning-bg: #372b0b;
   --error: #ffaca3;
   --error-bg: #3f1d1a;
+  /* Said again: it is worked out where it is declared, so the light one would carry over. */
+  --border: 1px solid var(--line);
 }
 
 /* ---- Base ---- */
@@ -670,7 +672,20 @@ summary {
 .marked .detail {
   color: var(--text);
 }
+.fixed-field {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
+  min-height: 36px;
+  padding: 1px var(--s3);
+}
+.fixed-field span {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
 .tag {
+  white-space: nowrap;
   display: inline-block;
   margin-left: 6px;
   padding: 0 var(--s1);
@@ -1080,6 +1095,22 @@ summary {
   }
   .choice__text {
     margin-left: 0;
+  }
+  /* Room for the ledger name; a very long figure scrolls the table instead. */
+  .entry th,
+  .entry td {
+    padding: var(--s1);
+  }
+  .entry .num {
+    width: 1%;
+  }
+  .entry th[scope="row"],
+  .entry thead th:first-child {
+    min-width: 7.5rem;
+    overflow-wrap: break-word;
+  }
+  .card {
+    padding: var(--s2) var(--s3);
   }
   .filter,
   .mode-select {
