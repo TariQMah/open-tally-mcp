@@ -30,9 +30,40 @@ The transport refuses both, and tests check that no operation produces them. Eac
   ignored**, so a report may cover a period you did not ask for. The `OtmPeriod` request reads back
   `##SVFromDate`, `##SVToDate` and `$$LicenseInfo:IsEducationalMode`.
 - `$$Date:"…"` comparisons in filters did not work. `$$PyrlYYYYMMDDFormat:$Date:"" >= "20250915"` does.
-- The voucher collection is limited to the period. Searching all years of a large company takes several seconds, even
-  for one `$Guid`; one month takes milliseconds. Look in a narrow period first.
+- The voucher collection is limited to the period. Always set it, and keep it short (see below).
 - The company's `ENDINGAT` is the date of its newest entry.
+
+## What a request costs: why Tally can freeze
+
+Measured on one PC (16 logical processors, 14 GB of RAM, about 1 GB free) with the same voucher collection request,
+changing one thing at a time, and sampling Tally's processor time, memory and free RAM. Figures are for that company
+and PC; the ratios are what matters.
+
+| Change | Effect |
+|---|---|
+| Period of 1, 3, 6, 12, 24 months | 0.1, 1, 1.6, 4, 11 s. Cost per entry rises as the period grows: slightly worse than linear |
+| Reply size | About 7 KB per voucher with ledger lines, 3 KB with header fields only, 2 KB even for `MASTERID` alone. 24 months gave 75 MB |
+| Header fields instead of ledger lines, 12 months | Under half the time and reply |
+| TDL date filter instead of none, 12 months | About a quarter slower |
+| **One month by filter, inside a period of all years** | **12 s against 0.1 s when the period itself is one month** |
+| A `$Guid` that does not exist, 12 months / all years | 0.8 s / 7 s. A lookup by id over all years scans everything |
+| Client gives up after 1 s of a 4 s request | Tally **keeps computing to the end**, using the same processor time |
+
+Proven:
+- `SVFROMDATE` / `SVTODATE` bound the work. A filter does not: Tally computes the fetched fields for everything in the
+  period and then filters.
+- Disconnecting does not cancel. The window stops responding during long requests, and later requests wait.
+- Tally's memory grows with the largest reply (about 4 times its size at first) and is mostly kept afterwards, then
+  reused.
+- A read of all years with ledger lines is therefore minutes of work and hundreds of megabytes. That was the freeze:
+  our request, not a fault in Tally.
+
+Likely, not proven:
+- Low RAM makes a large request worse through paging. It is not needed to explain the freeze: the same request took the
+  same time at different amounts of free RAM.
+
+So the package reads vouchers a month at a time, always with the period set, looks entries up with a small fetch,
+and after a timeout sends nothing but a light probe until Tally answers.
 
 ## Identifiers
 
