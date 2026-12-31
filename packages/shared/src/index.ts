@@ -1,3 +1,5 @@
+import "./zod-setup.ts";
+
 export * from "./money.ts";
 export * from "./settings.ts";
 export * from "./voucher.ts";
