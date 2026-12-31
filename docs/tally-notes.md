@@ -129,8 +129,35 @@ A ledger line on a GST voucher carries override fields (`GSTOVRDN…`, `GSTSOURC
   also when the narration or date of the voucher changes.
 
 So an alter sends unchanged lines back as Tally wrote them (a line with bank or bill details only while the date
-stays), reads the voucher again and checks the values are still there. A change to a line that has rate details is
-refused. GST values are never worked out here.
+stays), reads the voucher again and checks the values are still there. A change to a line holding such details is
+refused before anything is sent. GST values are never worked out here.
+
+The same was tried for other details, on test entries altered up to three times:
+
+| Detail | Result |
+|---|---|
+| GST rate details, VAT amount (`VATEXPAMOUNT`) | Kept |
+| Payee in `PAYMENTFAVOURING` (free text), cheque crossing note, cash denominations | Kept |
+| Transaction types `Cheque/DD`, `Inter Bank Transfer` without a mode, `e-Fund Transfer`, `Same Bank Transfer`, `ECS`, `ATM` | Kept |
+| `BANKPARTYNAME` naming a ledger on the voucher | Kept. A line is rebuilt, or refused if it is locked, when that ledger leaves the voucher |
+| `BANKPARTYNAME` naming a ledger that is not on the voucher | **Create fails** with an exception and no reason. Such entries stay refused |
+| **Bank reconciliation date (`BANKERSDATE`)** | **Lost on every other alter**, although the same line was sent each time. Entries with one stay refused, even for a narration change |
+
+Other transaction types, custom fields, cost centres, stock lines and foreign currency were not tried and stay refused.
+
+## Still to do
+
+- Try all of the above on a licensed TallyPrime, and on entries made by hand in Tally's screens: every test entry
+  here was made by import.
+- Reconciliation dates: find out why alternate alters lose them. Until then keep refusing.
+- A lookup without a date for an entry that does not exist takes 10 to 25 s over all the books. It is Tally's own
+  scanning time across some 14 requests (up to 1.6 s each) plus the gaps between them; run-to-run differences are
+  Tally's speed. Callers should pass the date.
+- `apps/server` repeats the locked-line rule with a GST-only message. `matchLines` and `lockedMessage` from
+  `@otm/tally`, and `lockedLines[].reasons`, replace it.
+
+To continue: run `packages/tally/scripts/real-check.ts` (see `AGENTS.md`); it removes what it creates, and `--clean`
+removes what an interrupted run left.
 
 ## Ledgers
 
