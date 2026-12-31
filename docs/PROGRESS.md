@@ -56,7 +56,9 @@ Review: run `bun fmt --check`, `bun lint`, `bun check`, `bun test`; read `docs/t
 
 Status:
 - Freeze: caused by our request. Tally reads the whole requested period whatever the filter says, and carries on after
-  the client gives up. Details in `tally-notes.md`. Fix in progress.
+  the client gives up. Details in `tally-notes.md`. Fixed: long periods are read in short pieces.
+- Tally client: second round reviewed. Third round: mailing name, read-back for ledgers, advances shown apart from
+  bills, and how many real entries can be edited.
 - Web page: first round reviewed. Pages, approval logic and screenshots are good. Second round in progress: ledger
   picker, entries that need checking shown on Home, PIN for every change that weakens protection.
 
