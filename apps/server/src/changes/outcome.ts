@@ -12,7 +12,7 @@ import { ledgerChanges, loose, signature } from "./inspect.ts";
 export type Finding =
   | { state: "applied"; message: string; tallyId?: string; voucherNumber?: string }
   | { state: "absent" }
-  | { state: "conflict"; message: string };
+  | { state: "conflict"; message: string; tallyId?: string };
 
 const CHANGED =
   "Tally holds something different: the entry was changed there in the meantime. Check it in Tally.";
@@ -77,11 +77,24 @@ async function findVoucher(client: TallyClient, stored: StoredDraft): Promise<Fi
   return { state: "conflict", message: CHANGED };
 }
 
+const registration = (value: unknown): unknown => (value === "consumer" ? "unregistered" : value);
+
+const lines = (value: unknown): string =>
+  String(value ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+
 /** Whether every detail that was sent is now what Tally holds. */
 function ledgerMatches(found: Ledger, sent: Ledger): boolean {
   const same = (key: string, value: unknown): boolean => {
     const actual: unknown = found[key as keyof Ledger];
     if (key === "name" || key === "group") return loose(String(actual)) === loose(String(value));
+    // Compared as the Tally package compares: it keeps lines, not their outer spaces, and has
+    // one kind for both "unregistered" and "consumer".
+    if (key === "registrationType") return registration(actual) === registration(value);
+    if (typeof value === "string") return lines(actual) === lines(value);
     // Tally leaves out a "no" and a zero.
     if (value === false) return actual === false || actual === undefined;
     return JSON.stringify(actual) === JSON.stringify(value);
@@ -112,6 +125,7 @@ async function findLedger(client: TallyClient, stored: StoredDraft): Promise<Fin
       : {
           state: "conflict",
           message: "Tally has a ledger of this name with other details. Check it in Tally.",
+          tallyId: found.tallyId,
         };
   }
 

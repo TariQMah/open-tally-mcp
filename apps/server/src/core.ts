@@ -2,6 +2,7 @@
 import { Auth } from "./auth.ts";
 import { Changes } from "./changes/service.ts";
 import type { AppContext } from "./changes/types.ts";
+import { removeOldBackups } from "./db/backups.ts";
 import { openDatabase, type Db } from "./db/open.ts";
 import { Notes } from "./notes/service.ts";
 import { DraftStore } from "./store/drafts.ts";
@@ -30,6 +31,8 @@ export interface Core {
   changes: Changes;
   tally: ReturnType<typeof tallyProvider>;
   context: AppContext;
+  /** At start and daily. */
+  cleanUp(): void;
   close(): Promise<void>;
 }
 
@@ -69,6 +72,12 @@ export function createCore(options: CoreOptions): Core {
     changes,
     tally,
     context,
+    cleanUp: () => {
+      log.cleanUp(settings.get().logRetentionDays);
+      if (removeOldBackups(options.dataDir).length > 0) {
+        options.note?.("An old backup could not be removed.");
+      }
+    },
     close: async () => {
       await changes.idle();
       db.close();

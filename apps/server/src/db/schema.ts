@@ -46,6 +46,7 @@ export const drafts = sqliteTable(
     tallyKey: text("tally_key"),
     mode: text("mode").notNull(),
     approvedBy: text("approved_by"),
+    lockedLedgers: text("locked_ledgers"),
   },
   (t) => [index("drafts_status").on(t.status, t.createdAt)],
 );

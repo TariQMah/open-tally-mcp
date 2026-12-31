@@ -1,0 +1,1 @@
+ALTER TABLE `drafts` ADD `locked_ledgers` text;

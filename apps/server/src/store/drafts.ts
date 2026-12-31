@@ -8,6 +8,7 @@ import {
   type DraftListQuery,
   type DraftStatus,
   type Ledger,
+  type LockedLedger,
   type Mode,
   type TallyResult,
   type ValidationMessage,
@@ -37,6 +38,7 @@ export interface NewDraft {
   entryDate: string | null;
   tallyKey: string | null;
   mode: Mode;
+  locked: LockedLedger[];
 }
 
 export interface StatusChange {
@@ -65,6 +67,7 @@ interface Row {
   tally_key: string | null;
   mode: Mode;
   approved_by: string | null;
+  locked_ledgers: string | null;
 }
 
 const FINISHED = "status IN ('posted', 'rejected', 'failed')";
@@ -89,6 +92,7 @@ function fromRow(row: Row): StoredDraft {
       tallyResult: parsed(row.tally_result),
       before: parsed(row.before),
       after: parsed(row.after),
+      ...(row.locked_ledgers === null ? {} : { lockedLedgers: parsed(row.locked_ledgers) }),
     }),
     alterId: row.alter_id,
     entryDate: row.entry_date,
@@ -109,8 +113,8 @@ export class DraftStore {
       .query(
         "INSERT INTO drafts (id, company, target, operation, target_id, status, revision, " +
           "origin_client, created_at, updated_at, validation_messages, before, after, alter_id, " +
-          "entry_date, tally_key, mode) " +
-          "VALUES (?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "entry_date, tally_key, mode, locked_ledgers) " +
+          "VALUES (?, ?, ?, ?, ?, 'draft', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         id,
@@ -128,6 +132,7 @@ export class DraftStore {
         draft.entryDate,
         draft.tallyKey,
         draft.mode,
+        draft.locked.length > 0 ? JSON.stringify(draft.locked) : null,
       );
     return this.require(id);
   }

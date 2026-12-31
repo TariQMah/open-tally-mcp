@@ -18,6 +18,7 @@ import {
   type Draft,
   type GroupListResponse,
   type LedgerListResponse,
+  type LogDeleteResponse,
   type Settings,
   type StatusResponse,
 } from "@otm/shared";
@@ -27,6 +28,7 @@ import { getCookie, setCookie } from "hono/cookie";
 
 import { SESSION_SECONDS } from "../auth.ts";
 import type { Core } from "../core.ts";
+import { backupFiles, removeFiles } from "../db/backups.ts";
 import { VERSION } from "../version.ts";
 import { EducationCheck } from "./education.ts";
 import { parse, parseBody, RequestError } from "./errors.ts";
@@ -165,7 +167,18 @@ export function createApi(core: Core): Hono {
   api.post("/log/delete", async (c) => {
     const request = await parseBody(c, LogDeleteRequestSchema);
     await auth.requirePin(request.pin);
-    return c.json({ deleted: log.delete(request) });
+    const deleted = log.delete(request);
+    const kept = "all" in request ? removeFiles(backupFiles(core.db.dir)) : [];
+    return c.json({
+      deleted,
+      ...(kept.length > 0
+        ? {
+            message:
+              "The log was deleted, but these backup files could not be removed and still hold " +
+              `copies. Delete them yourself: ${kept.join(", ")}`,
+          }
+        : {}),
+    } satisfies LogDeleteResponse);
   });
 
   api.get("/settings", (c) => c.json(settings.get()));

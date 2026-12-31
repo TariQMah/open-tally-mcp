@@ -8,12 +8,19 @@ import {
   LedgerSchema,
   VoucherSchema,
   type Ledger,
+  type LockedLedger,
   type Settings,
   type ValidationMessage,
   type Voucher,
   type VoucherLine,
 } from "@otm/shared";
-import { similarity, TallyError, type LedgerInfo, type TallyClient } from "@otm/tally";
+import {
+  similarity,
+  TallyError,
+  type LedgerInfo,
+  type TallyClient,
+  type VoucherDetail,
+} from "@otm/tally";
 
 import type { OwnLedgers } from "../store/own.ts";
 import type { ChangeRequest } from "./types.ts";
@@ -28,6 +35,8 @@ export interface Inspection {
   tallyKey: string | null;
   /** Tally already holds an entry with this date, ledgers and amounts. */
   duplicate: boolean;
+  /** Ledgers whose line must stay exactly as it is. */
+  locked: LockedLedger[];
 }
 
 export interface InspectContext {
@@ -55,6 +64,7 @@ const refuse = (...messages: ValidationMessage[]): Inspection => ({
   entryDate: null,
   tallyKey: null,
   duplicate: false,
+  locked: [],
 });
 
 const schemaErrors = (
@@ -131,6 +141,7 @@ async function inspectVoucher(
     const checked = checkLines(await client.ledgers(company), after.lines, current?.lines ?? []);
     messages.push(...checked.messages);
     after = { ...after, lines: checked.lines };
+    if (current) messages.push(...checkLocked(current, after));
     if (!hasErrors(messages)) {
       const found = await duplicates(client, company, after, current?.tallyId);
       duplicate = found.length > 0;
@@ -146,7 +157,44 @@ async function inspectVoucher(
     entryDate: current?.date ?? null,
     tallyKey: current?.tallyId ?? null,
     duplicate,
+    locked: (current?.lockedLedgers ?? []).map((ledger) => ({ ledger: ledger.trim() })),
   };
+}
+
+/**
+ * Lines holding GST rate details can only be sent back as they are. Matches what the Tally package
+ * accepts, so the user hears of it before approving and not after.
+ */
+function checkLocked(current: VoucherDetail, after: Voucher): ValidationMessage[] {
+  const sameDate = current.date === after.date;
+  const used = new Set<number>();
+  const messages: ValidationMessage[] = [];
+  for (const line of current.lines) {
+    // Bank and bill details carry dates of their own, which must be rebuilt when the entry moves.
+    const movable = sameDate || (!line.bank && !line.bills);
+    const match = after.lines.findIndex(
+      (l, i) =>
+        !used.has(i) &&
+        loose(l.ledger) === loose(line.ledger) &&
+        Bun.deepEquals({ ...l, ledger: line.ledger }, line, true),
+    );
+    if (match >= 0) used.add(match);
+    if (!current.lockedLedgers.includes(line.ledger) || (match >= 0 && movable)) continue;
+    const name = line.ledger.trim();
+    messages.push(
+      error(
+        match >= 0
+          ? `The date cannot be changed here: the '${name}' line has GST rate details as well as ` +
+              "bank or bill details. You can still change the narration, reference and other " +
+              "lines, or move the entry in Tally."
+          : `The '${name}' line has GST rate details, which would be lost, so it must stay ` +
+              "exactly as it is (ledger, side, amount, bank and bill details). You can still " +
+              "change the narration, reference and other lines, or make this change in Tally.",
+        match >= 0 ? "date" : "lines",
+      ),
+    );
+  }
+  return messages;
 }
 
 async function checkDate(
@@ -233,13 +281,16 @@ async function duplicates(
     limit: 1000,
   });
   const wanted = signature(voucher.lines);
-  const same = vouchers.find((v) => v.tallyId !== ignore && signature(v.lines) === wanted);
+  const matches = vouchers.filter((v) => v.tallyId !== ignore && signature(v.lines) === wanted);
+  const [same] = matches;
   if (!same) return [];
+  // The number is part of the text, so one more copy makes a new warning.
+  const more = matches.length > 1 ? ` There are ${matches.length} such entries.` : "";
   const total = formatMoney(checkBalance(voucher.lines).debitPaise);
   return [
     warning(
       `This may be a duplicate: Tally already has a ${same.voucherTypeName} entry ` +
-        `${same.voucherNumber} on ${same.date} with the same ledgers and ₹${total}.`,
+        `${same.voucherNumber} on ${same.date} with the same ledgers and ₹${total}.${more}`,
     ),
   ];
 }
@@ -305,6 +356,7 @@ async function inspectLedger(
     entryDate: null,
     tallyKey: current?.tallyId ?? null,
     duplicate: false,
+    locked: [],
   };
 }
 

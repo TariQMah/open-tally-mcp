@@ -54,7 +54,8 @@ export const APPROVER = "User in the web page";
 
 const READ_ONLY = "The mode is Read Only, so nothing is changed in Tally.";
 const NOT_THERE =
-  "Checked Tally: this is not there, so nothing was saved. You can approve it again or reject it.";
+  "Checked Tally: this change is not there, so nothing was saved. You can approve it again or " +
+  "reject it.";
 const UNKNOWN =
   "Tally stopped answering while this was being posted, so it may or may not be there. " +
   "Do not send it again. It will be looked up in Tally before anything else is done.";
@@ -73,6 +74,9 @@ const stillWorking = (failure: unknown): boolean =>
 
 /** How long a posted request still counts when looking for a repeat. */
 const RECENT_MS = 24 * 60 * 60_000;
+
+const IN_THE_BOOKS: readonly DraftStatus[] = ["posted", "unknown"];
+const OPEN_OR_POSTED: readonly DraftStatus[] = ["draft", "approved", "posting", ...IN_THE_BOOKS];
 
 /** Automatic look-ups pause this long after one took too long, doubling up to the maximum. */
 const QUIET_MS = 5 * 60_000;
@@ -123,7 +127,7 @@ export class Changes implements ChangeService {
       return { status: "refused", messages: inspection.messages };
     }
 
-    const twin = this.#earlierTwin(request.company, inspection);
+    const twin = this.#earlierTwin(request.company, inspection, OPEN_OR_POSTED);
     if (twin) inspection.messages.push(twin);
     // A warning after posting would be too late, so a likely second copy waits for the user.
     const suspect = request.operation === "create" && (inspection.duplicate || twin !== null);
@@ -135,6 +139,7 @@ export class Changes implements ChangeService {
       operation: request.operation,
       originClient: origin.client,
       mode,
+      locked: inspection.locked,
     });
     const { id } = stored.draft;
     // Direct Write is read again: the user may have switched it off while Tally was being asked.
@@ -146,7 +151,12 @@ export class Changes implements ChangeService {
   }
 
   /** A recent or waiting request of our own for the same entry, which Tally may not show yet. */
-  #earlierTwin(company: string, inspection: Inspection): ValidationMessage | null {
+  #earlierTwin(
+    company: string,
+    inspection: Inspection,
+    statuses: readonly DraftStatus[],
+    self?: string,
+  ): ValidationMessage | null {
     const { after } = inspection;
     if (after === null || !("lines" in after) || inspection.targetId !== null) return null;
     const since = new Date(Date.now() - RECENT_MS).toISOString();
@@ -155,6 +165,8 @@ export class Changes implements ChangeService {
       .recentCreates(company, after.date, since)
       .find(
         ({ draft }) =>
+          draft.id !== self &&
+          statuses.includes(draft.status) &&
           draft.target === "voucher" &&
           draft.after !== null &&
           signature(draft.after.lines) === wanted,
@@ -214,11 +226,17 @@ export class Changes implements ChangeService {
     return null;
   }
 
-  /** Looks in Tally and records what was found. Throws `TallyError` if Tally cannot be asked. */
-  async #settle(stored: StoredDraft): Promise<Finding> {
+  /**
+   * Looks in Tally and records what was found. Throws `TallyError` if Tally cannot be asked.
+   * `caveat` is what Tally reported about this very write, for example that it saved it
+   * differently: anything found then is what was posted, and the user must be told to check it.
+   */
+  async #settle(stored: StoredDraft, caveat?: string): Promise<Finding> {
     const finding = await findInTally(this.deps.tally().client, stored);
     const { id } = stored.draft;
-    if (finding.state === "applied") {
+    if (caveat !== undefined && finding.state !== "absent") {
+      this.#finish(id, "unknown", "posted", result(false, caveat, finding));
+    } else if (finding.state === "applied") {
       this.#finish(id, "unknown", "posted", result(true, finding.message, finding));
     } else if (finding.state === "conflict") {
       this.#finish(id, "unknown", "failed", result(false, finding.message));
@@ -314,14 +332,19 @@ export class Changes implements ChangeService {
       const draft = this.#finish(id, "posting", "failed", result(false, note));
       return { status: "failed", draft, message: note };
     }
+    // Tally took the write and then something did not check out.
+    const caveat =
+      failure instanceof TallyError && failure.code === "tally_exception"
+        ? failure.message
+        : undefined;
     const unknown = this.#finish(id, "posting", "unknown", result(false, UNKNOWN));
     // Looked up later, once Tally answers again.
     if (stillWorking(failure)) return { status: "unknown", draft: unknown, message: UNKNOWN };
     try {
-      const finding = await this.#settle(this.deps.drafts.require(id));
+      const finding = await this.#settle(this.deps.drafts.require(id), caveat);
       const { draft } = this.deps.drafts.require(id);
-      if (finding.state === "applied") {
-        return { status: "posted", draft, result: result(true, finding.message, finding) };
+      if (draft.status === "posted" && draft.tallyResult) {
+        return { status: "posted", draft, result: draft.tallyResult };
       }
       if (finding.state === "conflict") {
         return { status: "failed", draft, message: finding.message };
@@ -412,6 +435,7 @@ export class Changes implements ChangeService {
           this.deps.drafts.setMessages(id, inspection.messages);
           throw refusal(inspection.messages);
         }
+        this.#showNewDuplicates(stored, inspection);
         const approval = {
           approvedBy: APPROVER,
           mode: resolveMode(this.deps.settings(), draft.company),
@@ -424,6 +448,30 @@ export class Changes implements ChangeService {
       await this.#post(id);
       return this.#require(id).draft;
     });
+  }
+
+  /**
+   * A warning the user has not seen, because the other entry appeared after the draft was shown,
+   * sends the draft back to them as a new revision. A warning already shown does not.
+   */
+  #showNewDuplicates(stored: StoredDraft, inspection: Inspection): void {
+    const { draft } = stored;
+    if (draft.operation !== "create" || draft.after === null) return;
+    // Drafts still waiting are not in the books, so only ones that are, or may be, count.
+    const twin = this.#earlierTwin(draft.company, inspection, IN_THE_BOOKS, draft.id);
+    const messages = twin ? [...inspection.messages, twin] : inspection.messages;
+    const shown = new Set(draft.validationMessages.map((m) => m.message));
+    const unseen = messages.filter((m) => m.level === "warning" && !shown.has(m.message));
+    if (draft.target !== "voucher" || unseen.length === 0) return;
+    if (!this.deps.drafts.edit(draft.id, draft.revision, draft.after, messages)) {
+      throw new ChangeError(409, STALE);
+    }
+    throw new ChangeError(
+      409,
+      "This may now be a duplicate. Nothing was posted. Read the warning, then approve again if " +
+        "it is a separate entry.",
+      unseen.map((m) => m.message),
+    );
   }
 
   async #ask<T>(question: () => Promise<T>): Promise<T> {
@@ -481,7 +529,9 @@ export class Changes implements ChangeService {
       if (hasErrors(inspection.messages) || inspection.after === null) {
         throw refusal(inspection.messages);
       }
-      if (!this.deps.drafts.edit(id, request.revision, inspection.after, inspection.messages)) {
+      const twin = this.#earlierTwin(draft.company, inspection, OPEN_OR_POSTED, id);
+      const messages = twin ? [...inspection.messages, twin] : inspection.messages;
+      if (!this.deps.drafts.edit(id, request.revision, inspection.after, messages)) {
         throw new ChangeError(409, STALE);
       }
       return this.#require(id).draft;
@@ -554,7 +604,7 @@ const refusal = (messages: readonly ValidationMessage[]): ChangeError => {
 function result(
   ok: boolean,
   message: string,
-  ids: { tallyId?: string; voucherNumber?: string } = {},
+  ids: { tallyId?: string | undefined; voucherNumber?: string | undefined } = {},
 ): TallyResult {
   return {
     ok,

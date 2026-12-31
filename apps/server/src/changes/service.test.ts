@@ -142,6 +142,53 @@ describe("drafts and approval", () => {
     expect((await approve(draft)).status).toBe("posted");
   });
 
+  const sameAsHandmade = () =>
+    create({
+      date: "2026-04-02",
+      lines: [
+        { ledger: "Rent", debit: "700" },
+        { ledger: "Cash", credit: "700" },
+      ],
+    });
+
+  test("a duplicate that appeared after the draft was shown asks the user again", async () => {
+    const draft = await pending(sameAsHandmade());
+    expect(draft.validationMessages).toEqual([]);
+    handmade();
+    await expect(approve(draft)).rejects.toMatchObject({ status: 409 });
+    expect(imports(h.fake)).toBe(0);
+    const again = h.core.changes.getDraft(draft.id) as Draft;
+    expect(again).toMatchObject({ status: "draft", revision: 2 });
+    expect(again.validationMessages[0]?.message).toContain("duplicate");
+    await expect(approve(draft)).rejects.toMatchObject({ status: 409 });
+    // Seen now, so it does not block again.
+    expect((await approve(again)).status).toBe("posted");
+  });
+
+  test("one more copy than was warned about asks again", async () => {
+    handmade();
+    const draft = await pending(sameAsHandmade());
+    handmade();
+    await expect(approve(draft)).rejects.toMatchObject({ status: 409 });
+    expect((await approve(h.core.changes.getDraft(draft.id) as Draft)).status).toBe("posted");
+  });
+
+  test("our own draft posted since counts, even once it is gone from Tally", async () => {
+    const first = await pending();
+    const second = await pending(create({ narration: "Again" }));
+    // The later one already names the first as waiting; posting the first changes that.
+    expect((await approve(first)).status).toBe("posted");
+    h.fake.vouchers.length = 0;
+    await expect(approve(second)).rejects.toMatchObject({ status: 409 });
+    expect((await approve(h.core.changes.getDraft(second.id) as Draft)).status).toBe("posted");
+  });
+
+  test("another draft that is only waiting does not hold up the first", async () => {
+    const first = await pending();
+    await pending(create({ narration: "Again" }));
+    expect((await approve(first)).status).toBe("posted");
+  });
+
   test("Tally being closed at approval leaves the draft waiting", async () => {
     const draft = await pending();
     h.fake.companyOpen = false;
@@ -304,6 +351,89 @@ describe("modes and scope", () => {
     });
     expect(outcome.status).toBe("refused");
   });
+});
+
+describe("lines with GST rate details", () => {
+  const rated = () => {
+    const entry = handmade();
+    entry.lines[0]!.extra =
+      "<RATEDETAILS.LIST><GSTRATEDUTYHEAD>CGST</GSTRATEDUTYHEAD><GSTRATE> 9</GSTRATE>" +
+      "</RATEDETAILS.LIST>";
+    return entry;
+  };
+  const alter = (masterId: number, change = {}): ChangeRequest => ({
+    target: "voucher",
+    operation: "alter",
+    company: h.company,
+    targetId: h.fake.guid(masterId),
+    after: voucher({
+      date: "2026-04-02",
+      lines: [
+        { ledger: "Rent", debit: "700" },
+        { ledger: "Cash", credit: "700" },
+      ],
+      ...change,
+    }),
+  });
+  const changedLine = {
+    lines: [
+      { ledger: "Rent", debit: "800" },
+      { ledger: "Cash", credit: "800" },
+    ],
+  };
+
+  test("a change to that line is refused when asked for, naming the ledger", async () => {
+    const outcome = await submit(alter(rated().masterId, changedLine));
+    expect(outcome.status).toBe("refused");
+    if (outcome.status !== "refused") return;
+    expect(outcome.messages[0]?.message).toContain("'Rent' line has GST rate details");
+    expect(outcome.messages[0]?.message).toContain("narration");
+  });
+
+  test("other changes are allowed, the draft names the line, and an edit is checked", async () => {
+    const entry = rated();
+    const draft = await pending(alter(entry.masterId, { narration: "Corrected" }));
+    expect(draft.lockedLedgers).toEqual([{ ledger: "Rent" }]);
+    const edit = h.core.changes.edit(draft.id, {
+      target: "voucher",
+      revision: 1,
+      after: voucher({ date: "2026-04-02", ...changedLine }),
+    });
+    await expect(edit).rejects.toMatchObject({ status: 422 });
+    expect((await approve(draft)).status).toBe("posted");
+    expect(entry.narration).toBe("Corrected");
+    expect(entry.lines[0]?.extra).toContain("<GSTRATE> 9</GSTRATE>");
+  });
+
+  test("details Tally did not keep are reported, not passed as a clean success", async () => {
+    const draft = await pending(alter(rated().masterId, { narration: "x" }));
+    const { transport } = h.core.tally();
+    const send = transport.send.bind(transport);
+    transport.send = (xml, options) =>
+      send(options?.write ? xml.replace("> 9</GSTRATE>", ">5</GSTRATE>") : xml, options);
+    const done = await approve(draft);
+    expect(done.status).toBe("posted");
+    expect(done.tallyResult).toMatchObject({ ok: false });
+    expect(done.tallyResult?.message).toContain("Check it in Tally");
+    expect(logged()[0]?.message).toContain("Check it in Tally");
+  });
+});
+
+test("a ledger Tally saved differently is reported as there, to be checked", async () => {
+  const draft = await pending({
+    target: "ledger",
+    operation: "create",
+    company: h.company,
+    after: { name: "New Party", group: "Sundry Debtors", state: "Goa" },
+  });
+  const { transport } = h.core.tally();
+  const send = transport.send.bind(transport);
+  transport.send = (xml, options) =>
+    send(options?.write ? xml.replace(">Goa<", ">Delhi<") : xml, options);
+  const done = await approve(draft);
+  expect(done.status).toBe("posted");
+  expect(done.tallyResult).toMatchObject({ ok: false });
+  expect(done.tallyResult?.message).toContain("differently");
 });
 
 describe("changed in Tally since the draft", () => {

@@ -89,6 +89,7 @@ export class Notes implements NoteService {
   remove(id: string): void {
     this.#require(id);
     this.db.orm.delete(notes).where(eq(notes.id, id)).run();
+    this.db.scrub();
   }
 
   #text(text: string): string {

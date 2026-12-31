@@ -3,12 +3,13 @@
  * it is never replaced by an empty one.
  */
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 
+import { backupFiles, removeFiles } from "./backups.ts";
 import { MIGRATIONS } from "./migrations.generated.ts";
 
 export type Migration = (typeof MIGRATIONS)[number];
@@ -27,6 +28,9 @@ export class DatabaseError extends Error {
 export interface Db {
   sqlite: Database;
   orm: ReturnType<typeof drizzle>;
+  dir: string;
+  /** After deleting rows: leaves no copy of them in the write-ahead log. */
+  scrub(): void;
   close(): void;
 }
 
@@ -48,13 +52,21 @@ export function openDatabase(dir: string, migrations: readonly Migration[] = MIG
     }
     sqlite.run("PRAGMA journal_mode = WAL");
     sqlite.run("PRAGMA synchronous = FULL");
+    // Deleted rows are overwritten, not just marked free.
+    sqlite.run("PRAGMA secure_delete = ON");
     const orm = drizzle({ client: sqlite });
     if (migrations.some((m) => !applied.includes(m.name))) {
       if (existed) backUp(sqlite, dir);
       migrate(orm, [...migrations]);
     }
     const db = sqlite;
-    return { sqlite: db, orm, close: () => db.close() };
+    return {
+      sqlite: db,
+      orm,
+      dir,
+      scrub: () => void db.query("PRAGMA wal_checkpoint(TRUNCATE)").get(),
+      close: () => db.close(),
+    };
   } catch (error) {
     sqlite?.close();
     if (error instanceof DatabaseError) throw error;
@@ -83,8 +95,5 @@ function appliedMigrations(sqlite: Database): string[] {
 function backUp(sqlite: Database, dir: string): void {
   const stamp = new Date().toISOString().replaceAll(/[:.]/g, "-");
   sqlite.query("VACUUM INTO ?").run(join(dir, `backup-${stamp}.sqlite`));
-  const backups = readdirSync(dir)
-    .filter((name) => /^backup-.*\.sqlite$/.test(name))
-    .toSorted();
-  for (const name of backups.slice(0, -BACKUPS_KEPT)) rmSync(join(dir, name), { force: true });
+  removeFiles(backupFiles(dir).slice(0, -BACKUPS_KEPT));
 }

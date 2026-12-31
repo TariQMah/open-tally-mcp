@@ -10,4 +10,9 @@ export const MIGRATIONS = [
     timestamp: 1798749888000,
     sql: "CREATE TABLE `notes` (\n\t`id` text PRIMARY KEY,\n\t`company` text NOT NULL,\n\t`text` text NOT NULL,\n\t`status` text NOT NULL,\n\t`suggested_by` text,\n\t`created_at` text NOT NULL,\n\t`updated_at` text NOT NULL\n);\n--> statement-breakpoint\nCREATE TABLE `own_ledgers` (\n\t`company` text NOT NULL,\n\t`tally_id` text NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `notes_company` ON `notes` (`company`,`status`);--> statement-breakpoint\nCREATE UNIQUE INDEX `own_ledgers_key` ON `own_ledgers` (`company`,`tally_id`);",
   },
+  {
+    name: "20261231211318_draft_locked_ledgers",
+    timestamp: 1798751598000,
+    sql: "ALTER TABLE `drafts` ADD `locked_ledgers` text;",
+  },
 ];

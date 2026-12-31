@@ -10,13 +10,14 @@ afterEach(async () => {
   await h.stop();
 });
 
-async function submit(narration: string): Promise<string> {
+async function submit(narration: string, date = "2026-04-01"): Promise<string> {
   const outcome = await h.core.changes.submit(
     {
       target: "voucher",
       operation: "create",
       company: h.company,
-      after: voucher({ narration }),
+      // Another date, so that the second is not taken for a copy of the first.
+      after: voucher({ narration, date }),
     },
     { client: "Test app" },
   );
@@ -45,7 +46,7 @@ test("cleanup removes old log entries and finished drafts, never unfinished ones
 
 test("deleting by hand removes the chosen entries and their drafts", async () => {
   const first = await submit("first");
-  const second = await submit("second");
+  const second = await submit("second", "2026-04-02");
   await h.core.changes.approve(first, 1);
   await h.core.changes.approve(second, 1);
   const entry = h.core.log.list(all).entries.find((e) => e.draftId === first);

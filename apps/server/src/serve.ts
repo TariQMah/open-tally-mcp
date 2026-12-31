@@ -74,7 +74,7 @@ async function start(
   try {
     core = createCore({ dataDir: dir, port: () => wanted, note });
     core.changes.recover();
-    core.log.cleanUp(core.settings.get().logRetentionDays);
+    core.cleanUp();
   } catch (failure) {
     await server.stop(true);
     throw failure;
@@ -128,10 +128,7 @@ async function start(
   const lookUp = () => inBackground(() => core.changes.resolveUnknown());
   lookUp();
   setInterval(lookUp, UNKNOWN_CHECK_MS);
-  setInterval(
-    () => inBackground(() => core.log.cleanUp(core.settings.get().logRetentionDays)),
-    DAY,
-  );
+  setInterval(() => inBackground(() => core.cleanUp()), DAY);
 
   let stopping = false;
   const stop = async (): Promise<void> => {

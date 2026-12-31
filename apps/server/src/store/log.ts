@@ -88,13 +88,15 @@ export class LogStore {
         : "before" in request
           ? lt(log.at, new Date(request.before).toISOString())
           : undefined;
-    return this.db.sqlite.transaction(() => {
+    const deleted = this.db.sqlite.transaction(() => {
       const rows = this.db.orm.select({ draftId: log.draftId }).from(log).where(where).all();
       this.db.orm.delete(log).where(where).run();
       if ("all" in request) this.drafts.deleteAllFinished();
       else this.drafts.deleteFinished(rows.flatMap((r) => (r.draftId ? [r.draftId] : [])));
       return rows.length;
     })();
+    this.db.scrub();
+    return deleted;
   }
 
   cleanUp(retention: LogRetention, now = Date.now()): void {
@@ -102,5 +104,6 @@ export class LogStore {
     const cutoff = new Date(now - retention * DAY).toISOString();
     this.db.orm.delete(log).where(lt(log.at, cutoff)).run();
     this.drafts.deleteFinishedBefore(cutoff);
+    this.db.scrub();
   }
 }
