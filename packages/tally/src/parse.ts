@@ -290,7 +290,9 @@ function findUnsupported(node: XmlNode, ledgers: Set<string>, problems: Set<stri
   for (const c of node.children) {
     if (hasContent(c)) {
       if (SYSTEM_LISTS.has(c.name)) continue;
-      if (!SAFE_LISTS.has(c.name)) {
+      // Kept by sending the line back as Tally wrote it; see `alterVoucher`.
+      const kept = c.name === "RATEDETAILS.LIST" && node.name === "ALLLEDGERENTRIES.LIST";
+      if (!SAFE_LISTS.has(c.name) && !kept) {
         const known = LIST_NAMES[c.name];
         if (c.name.includes("UDF")) problems.add("custom fields");
         else problems.add(known ?? `details this app does not know (${c.name})`);
@@ -354,8 +356,12 @@ export function voucherDetail(node: XmlNode): VoucherDetail {
   if (!parsed.success && problems.size === 0) problems.add("values outside the supported limits");
 
   const remote = childText(node, "REMOTEGUID");
+  const lockedLedgers = entryNodes(node)
+    .filter((entry) => children(entry, "RATEDETAILS.LIST").some(hasContent))
+    .map((entry) => childText(entry, "LEDGERNAME"));
   return {
     ...summary,
+    lockedLedgers,
     remoteId: remote,
     lines,
     voucher: parsed.success && problems.size === 0 ? parsed.data : null,

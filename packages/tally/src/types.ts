@@ -120,6 +120,11 @@ export interface VoucherDetail extends Omit<VoucherSummary, "lines"> {
   voucher: Voucher | null;
   /** Why it cannot. An entry with anything here must not be altered. */
   unsupported: string[];
+  /**
+   * Ledgers whose line holds GST rate details. An alter keeps them only if that line is left as it
+   * is (same ledger, side, amount, bank and bill details), and is refused otherwise.
+   */
+  lockedLedgers: string[];
 }
 
 export interface VoucherSearch {
@@ -213,6 +218,13 @@ export interface Outstanding {
    * so an advance is counted against it; Tally's own reports file it under the other one.
    */
   totalPaise: Paise;
+  /** Bills on the report's own side: to be received, or to be paid. Positive. */
+  ownSidePaise: Paise;
+  /**
+   * Advances and credits: bills on the other side. Positive.
+   * `totalPaise` is `ownSidePaise - oppositeSidePaise`. Neither includes `unbilled`.
+   */
+  oppositeSidePaise: Paise;
   buckets: Record<AgeBucket, Paise>;
   /** Party balances that are not held against any bill, on the same sign rule. */
   unbilled: { party: string; amountPaise: Paise }[];

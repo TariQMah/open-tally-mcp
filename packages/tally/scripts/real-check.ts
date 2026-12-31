@@ -455,6 +455,99 @@ async function more(c: string): Promise<void> {
   check("the older record stays", raw.includes(">Gujarat<"));
 }
 
+/** A line with GST rate details is sent back as Tally wrote it; mailing names are kept. */
+async function gstAndNames(c: string): Promise<void> {
+  const requestId = id("gst");
+  const rate = (head: string) =>
+    `<RATEDETAILS.LIST><GSTRATEDUTYHEAD>${head}</GSTRATEDUTYHEAD>` +
+    "<GSTRATEVALUATIONTYPE>Based on Value</GSTRATEVALUATIONTYPE><GSTRATE> 9</GSTRATE>" +
+    "</RATEDETAILS.LIST>";
+  const entry = (ledger: string, debit: boolean, more = "") =>
+    `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${ledger}</LEDGERNAME>` +
+    `<ISDEEMEDPOSITIVE>${debit ? "Yes" : "No"}</ISDEEMEDPOSITIVE>` +
+    `<AMOUNT>${debit ? "-" : ""}100.00</AMOUNT>${more}</ALLLEDGERENTRIES.LIST>`;
+  const gst =
+    "<GSTOVRDNTAXABILITY>Taxable</GSTOVRDNTAXABILITY><GSTSOURCETYPE>Ledger</GSTSOURCETYPE>" +
+    `<GSTLEDGERSOURCE>${names.expense}</GSTLEDGERSOURCE>` +
+    "<GSTOVRDNTYPEOFSUPPLY>Services</GSTOVRDNTYPEOFSUPPLY>" +
+    rate("CGST") +
+    rate("SGST/UTGST");
+  await noteVoucher(requestId, day1);
+  await client.transport.send(
+    importRequest(
+      "Vouchers",
+      c,
+      `<VOUCHER VCHTYPE="Journal" ACTION="Create" REMOTEID="otm-${requestId}" ` +
+        `OBJVIEW="Accounting Voucher View"><DATE>20251201</DATE>` +
+        "<EFFECTIVEDATE>20251201</EFFECTIVEDATE><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>" +
+        `<NARRATION>${P} gst</NARRATION><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>` +
+        entry(names.expense, true, gst) +
+        entry(names.cash, false) +
+        "</VOUCHER>",
+    ),
+    { write: true },
+  );
+  const found = await client.getVoucher(c, { requestId, date: day1 });
+  check("an entry with rate details can be edited", found?.voucher != null);
+  check("its line is marked", Bun.deepEquals(found?.lockedLedgers, [names.expense]));
+  const next = { ...found!.voucher!, narration: `${P} gst changed`, date: day2 };
+  await client.alterVoucher(c, found!.tallyId, next);
+  const raw = await client.transport.send(
+    collectionRequest({
+      type: "Voucher",
+      company: c,
+      from: day1,
+      to: day31,
+      fetch: "*,ALLLEDGERENTRIES.*",
+      filter: `$RemoteGUID = "otm-${requestId}"`,
+    }),
+  );
+  check(
+    "rate details survive an alter",
+    raw.includes(">SGST/UTGST<") &&
+      (raw.match(/<GSTRATE> 9</g) ?? []).length === 2 &&
+      raw.includes(">Services<"),
+  );
+  await fails("changing the amount on that line is refused", "unsupported", () =>
+    client.alterVoucher(c, found!.tallyId, {
+      ...next,
+      lines: next.lines.map((l) => ({ ...l, amountPaise: 500 })),
+    }),
+  );
+  await client.deleteVoucher(c, found!.tallyId, { date: day2 });
+
+  for (const [from, mailingName, expected] of [
+    [`${P} Named`, `${P} Own Mailing Name`, `${P} Own Mailing Name`],
+    [`${P} Plain`, `${P} Plain`, `${P} Plain Renamed`],
+  ] as const) {
+    const to = `${from} Renamed`;
+    await noteLedger(from);
+    await noteLedger(to);
+    await client.transport.send(
+      importRequest(
+        "All Masters",
+        c,
+        `<LEDGER NAME="${from}" ACTION="Create"><NAME.LIST><NAME>${from}</NAME></NAME.LIST>` +
+          "<PARENT>Sundry Creditors</PARENT><LEDMAILINGDETAILS.LIST>" +
+          `<APPLICABLEFROM>20250401</APPLICABLEFROM><MAILINGNAME>${mailingName}</MAILINGNAME>` +
+          "<STATE>Gujarat</STATE></LEDMAILINGDETAILS.LIST></LEDGER>",
+      ),
+      { write: true },
+    );
+    await client.alterLedger(c, from, { name: to, group: "Sundry Creditors" });
+    const xml = await client.transport.send(
+      collectionRequest({
+        type: "Ledger",
+        company: c,
+        fetch: "NAME,LEDMAILINGDETAILS.*",
+        filter: `$Name = ${tdlString(to)}`,
+      }),
+    );
+    check("mailing name after a rename", xml.includes(`>${expected}</MAILINGNAME>`));
+    check("state stays after a rename", xml.includes(">Gujarat<"));
+  }
+}
+
 /** Cross-checks on the company's own data. */
 async function reads(c: string): Promise<void> {
   const booksFrom = (await client.requireCompany(c)).booksFrom;
@@ -555,6 +648,10 @@ async function reads(c: string): Promise<void> {
     console.log(
       `      ${kind}: ${o.bills.length} bills, ${o.unbilled.length} parties with unbilled amounts`,
     );
+    check(
+      `${kind} total is its own side less the other`,
+      o.totalPaise === o.ownSidePaise - o.oppositeSidePaise,
+    );
     bills.push(...o.bills.map((b) => (b.side === "debit" ? -b.amountPaise : b.amountPaise)));
   }
   const sum = (values: number[]): number => values.reduce((total, v) => total + v, 0);
@@ -604,6 +701,7 @@ try {
   if (!process.argv.includes("--clean")) {
     if (!process.argv.includes("--reads")) await writes(company);
     if (!process.argv.includes("--reads")) await more(company);
+    if (!process.argv.includes("--reads")) await gstAndNames(company);
     await reads(company);
   }
 } catch (error) {

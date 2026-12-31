@@ -196,6 +196,112 @@ describe("what cannot be kept", () => {
   });
 });
 
+describe("GST rate details", () => {
+  const RATES =
+    "<GSTOVRDNTAXABILITY>Taxable</GSTOVRDNTAXABILITY><RATEDETAILS.LIST>" +
+    "<GSTRATEDUTYHEAD>CGST</GSTRATEDUTYHEAD><GSTRATE> 9</GSTRATE></RATEDETAILS.LIST>";
+  const entry = () => {
+    const made = pay("2025-04-01");
+    made.lines[0]!.extra = RATES;
+    return made;
+  };
+  const read = async (masterId: number) =>
+    (await client.getVoucher(C, { tallyId: fake.guid(masterId) }))!;
+
+  test("are kept when their line is left alone", async () => {
+    const made = entry();
+    const found = await read(made.masterId);
+    expect([found.lockedLedgers, found.unsupported]).toEqual([["Rent"], []]);
+    const next = { ...found.voucher!, narration: "changed", date: "2025-04-02" };
+    await client.alterVoucher(C, found.tallyId, next);
+    expect(fake.vouchers[0]!.lines[0]!.extra).toContain("<GSTRATE> 9</GSTRATE>");
+    expect(fake.vouchers[0]!.lines[0]!.extra).toContain("<GSTOVRDNTAXABILITY>Taxable");
+  });
+
+  test("stop a change to their line, sending nothing", async () => {
+    const made = entry();
+    const found = await read(made.masterId);
+    const lines = found.voucher!.lines.map((l) => ({ ...l, amountPaise: 5 }));
+    const failed = await failure(
+      client.alterVoucher(C, found.tallyId, { ...found.voucher!, lines }),
+    );
+    expect([failed.code, failed.mayHaveReachedTally]).toEqual(["unsupported", false]);
+    expect(fake.requests.some((r) => r.includes('ACTION="Alter"'))).toBe(false);
+  });
+
+  test("are checked after saving", async () => {
+    const made = entry();
+    const found = await read(made.masterId);
+    const send = client.transport.send.bind(client.transport);
+    client.transport.send = (xml, options) =>
+      send(options?.write ? xml.replace("> 9</GSTRATE>", ">5</GSTRATE>") : xml, options);
+    const next = { ...found.voucher!, narration: "x" };
+    expect(await code(client.alterVoucher(C, found.tallyId, next))).toBe("tally_exception");
+  });
+});
+
+describe("mailing name and reading a ledger back", () => {
+  const set = (mailingName: string) => {
+    const ledger = fake.addLedger("Old", "Sundry Creditors");
+    ledger.fields["LEDMAILINGDETAILS.LIST"] =
+      "<LEDMAILINGDETAILS.LIST><APPLICABLEFROM>20250401</APPLICABLEFROM>" +
+      `<MAILINGNAME>${mailingName}</MAILINGNAME></LEDMAILINGDETAILS.LIST>`;
+    return ledger;
+  };
+  const alter = (name: string, more: { pincode?: string } = {}) =>
+    client.alterLedger(C, "Old", { name, group: "Sundry Creditors", ...more });
+
+  test("a mailing name of its own stays", async () => {
+    const ledger = set("Old and Sons");
+    await alter("New", { pincode: "400001" });
+    expect(ledger.fields["LEDMAILINGDETAILS.LIST"]).toContain("Old and Sons");
+  });
+
+  test("one that was the ledger name follows a rename, and only a rename", async () => {
+    const ledger = set("Old");
+    await alter("New");
+    expect(ledger.fields["LEDMAILINGDETAILS.LIST"]).toContain("<MAILINGNAME>New</MAILINGNAME>");
+  });
+
+  test("a ledger saved differently is reported", async () => {
+    const send = client.transport.send.bind(client.transport);
+    client.transport.send = (xml, options) =>
+      send(options?.write ? xml.replace(">400001<", ">400002<") : xml, options);
+    const failed = await failure(
+      client.createLedger(C, { name: "A", group: "Sundry Creditors", pincode: "400001" }),
+    );
+    expect([failed.code, failed.mayHaveReachedTally]).toEqual(["tally_exception", true]);
+    expect(failed.message).toContain("pincode");
+  });
+});
+
+test("outstanding keeps advances apart", async () => {
+  fake.addVoucher({
+    date: "2025-04-01",
+    lines: [
+      {
+        ledger: "Asha Stores",
+        amount: -500,
+        bills: [{ type: "New Ref", name: "B1", amount: -500, period: "" }],
+      },
+      { ledger: "Sales", amount: 500 },
+    ],
+  });
+  fake.addVoucher({
+    date: "2025-04-02",
+    lines: [
+      { ledger: "Cash", amount: -200 },
+      {
+        ledger: "Asha Stores",
+        amount: 200,
+        bills: [{ type: "Advance", name: "A1", amount: 200, period: "" }],
+      },
+    ],
+  });
+  const due = await client.outstanding(C, "receivable", "2025-04-30");
+  expect([due.ownSidePaise, due.oppositeSidePaise, due.totalPaise]).toEqual([500, 200, 300]);
+});
+
 describe("checking what was saved", () => {
   const cases: [string, (xml: string) => string][] = [
     ["the narration", (x) => x.replace("<NARRATION>Goods", "<NARRATION>Other")],

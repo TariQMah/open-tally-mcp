@@ -141,11 +141,17 @@ export class TallyClient extends TallyReader {
       lines,
       voucherNumber: voucher.voucherNumber || current.voucherNumber,
     };
+    const byGuid = `$Guid = "${current.tallyId}"`;
+    const original = await this.findWithXml(company, monthOf(current.date), byGuid);
+    if (!original || original.detail.alterId !== current.alterId) {
+      throw new TallyError("changed", "This entry was changed in Tally in the meantime.");
+    }
+    const kept = keptLines(original, next);
     const result = await this.#import(
       "Vouchers",
       company,
       `<VOUCHER ${byMasterId(current)} ACTION="Alter" OBJVIEW="Accounting Voucher View">` +
-        voucherBody(next) +
+        voucherBody(next, kept) +
         "</VOUCHER>",
     );
     if (result.created > 0) {
@@ -164,6 +170,8 @@ export class TallyClient extends TallyReader {
     const saved = await this.getVoucher(company, { tallyId, date: next.date });
     if (!saved) throw unconfirmed();
     confirm(saved, next);
+    const now = await this.findWithXml(company, monthOf(next.date), byGuid);
+    confirmKept(kept, now?.xml ?? "", saved);
     return written(saved, "Changed in Tally.", false);
   }
 
@@ -326,7 +334,7 @@ export class TallyClient extends TallyReader {
     );
     if (result.exceptions > 0) await this.#removeLedger(company, ledger.name);
     if (result.errors + result.exceptions > 0 || result.created !== 1) throw rejected(result);
-    return this.#savedLedger(company, ledger.name, "Ledger created in Tally.");
+    return this.#savedLedger(company, ledger, "Ledger created in Tally.");
   }
 
   /** Changes the fields given; others stay. A different `name` renames the ledger. */
@@ -356,7 +364,7 @@ export class TallyClient extends TallyReader {
       ledgerXml("Alter", current.name, ledger, booksFrom, node, current.aliases),
     );
     if (result.errors + result.exceptions > 0 || result.altered !== 1) throw rejected(result);
-    return this.#savedLedger(company, ledger.name, "Ledger changed in Tally.");
+    return this.#savedLedger(company, ledger, "Ledger changed in Tally.");
   }
 
   async deleteLedger(
@@ -403,9 +411,10 @@ export class TallyClient extends TallyReader {
     throw new TallyError("not_found", `There is no group "${group}".`);
   }
 
-  async #savedLedger(company: string, name: string, message: string): Promise<LedgerWriteResult> {
-    const saved = findLedger(await this.ledgers(company), name);
+  async #savedLedger(company: string, sent: Ledger, message: string): Promise<LedgerWriteResult> {
+    const saved = await this.getLedger(company, sent.name);
     if (!saved) throw unconfirmed();
+    confirmLedger(saved.ledger, sent);
     const { tallyId, masterId, alterId } = saved;
     return {
       ok: true,
@@ -430,6 +439,11 @@ export class TallyClient extends TallyReader {
   }
 }
 
+const monthOf = (date: string): { from: string; to: string } => ({
+  from: `${date.slice(0, 7)}-01`,
+  to: nextMonth(date),
+});
+
 function nextMonth(date: string): string {
   const [year = 0, month = 0] = date.split("-").map(Number);
   return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
@@ -449,10 +463,67 @@ function byMasterId(v: { date: string; masterId: number; voucherTypeName: string
   );
 }
 
-function voucherBody(voucher: Voucher): string {
+const ENTRY_XML = /<ALLLEDGERENTRIES\.LIST>[\s\S]*?<\/ALLLEDGERENTRIES\.LIST>/g;
+
+/**
+ * The lines of `next` that are unchanged, as Tally wrote them, by their place in `next`. Sending
+ * those back keeps GST details this package cannot express. Throws if a line with GST rate details
+ * would not be among them.
+ */
+function keptLines(
+  original: { detail: VoucherDetail; xml: string },
+  next: Voucher,
+): Map<number, string> {
+  const { detail, xml } = original;
+  const blocks = (xml.match(ENTRY_XML) ?? []).filter((block) => block.includes("<LEDGERNAME"));
+  const sameDate = detail.date === next.date;
+  const kept = new Map<number, string>();
+  detail.lines.forEach((line, at) => {
+    const block = blocks.length === detail.lines.length ? blocks[at] : undefined;
+    // Bank and bill details carry dates of their own, which must be rebuilt when the entry moves.
+    const movable = sameDate || (!line.bank && !line.bills);
+    const match = next.lines.findIndex((l, i) => !kept.has(i) && Bun.deepEquals(l, line, true));
+    if (block && movable && match >= 0) kept.set(match, block);
+    else if (detail.lockedLedgers.includes(line.ledger)) {
+      throw new TallyError(
+        "unsupported",
+        `The "${line.ledger}" line has GST rate details, which would be lost. Leave that line ` +
+          "as it is, or make this change in Tally.",
+      );
+    }
+  });
+  return kept;
+}
+
+/** Every value in a line sent back must still be there. */
+function confirmKept(kept: Map<number, string>, xml: string, saved: VoucherDetail): void {
+  const values = (block: string): string[] =>
+    [...block.matchAll(/<([A-Z0-9.]+)[^<>/]*>([^<]*[^<\s][^<]*)</g)].map(
+      (m) => `${m[1]}=${m[2]!.trim()}`,
+    );
+  const held = (xml.match(ENTRY_XML) ?? []).map((block) => new Set(values(block)));
+  for (const block of kept.values()) {
+    const wanted = values(block);
+    const at = held.findIndex((line) => wanted.every((v) => line.has(v)));
+    if (at < 0) {
+      throw new TallyError(
+        "tally_exception",
+        "Tally saved the entry, but some details of a line that was not being changed differ. " +
+          "Check it in Tally.",
+        true,
+        { voucherTypeName: saved.voucherTypeName, date: saved.date, masterId: saved.masterId },
+      );
+    }
+    held.splice(at, 1);
+  }
+}
+
+function voucherBody(voucher: Voucher, kept: Map<number, string> = new Map()): string {
   const date = compactDate(voucher.date);
   const type = TYPE_NAMES[voucher.type];
-  const lines = voucher.lines.map((line) => {
+  const lines = voucher.lines.map((line, at) => {
+    const original = kept.get(at);
+    if (original !== undefined) return original;
     const amount = tallyAmount(line.side, line.amountPaise);
     let bank = "";
     if (line.bank) {
@@ -529,9 +600,13 @@ function ledgerXml(
   if (ledger.creditDays !== undefined) {
     xml += tag("BILLCREDITPERIOD", `${ledger.creditDays} Days`);
   }
-  if ([address, state, country, pincode].some((v) => v !== undefined)) {
+  const mailing = inForce(children(existing, "LEDMAILINGDETAILS.LIST").filter(hasValue));
+  const mailingName = childText(mailing, "MAILINGNAME");
+  // A mailing name of its own is left alone. One that was just the ledger's name follows a rename.
+  const renames = ledger.name !== currentName && mailingName === currentName;
+  if (renames || [address, state, country, pincode].some((v) => v !== undefined)) {
     const changes: Record<string, string> = {
-      MAILINGNAME: tag("MAILINGNAME", ledger.name),
+      ...(renames || mailingName === "" ? { MAILINGNAME: tag("MAILINGNAME", ledger.name) } : {}),
       ...(address === undefined
         ? {}
         : {
@@ -639,6 +714,45 @@ function unconfirmed(): TallyError {
   return new TallyError(
     "tally_exception",
     "Tally accepted the change, but it could not be confirmed. Check the entry in Tally.",
+    true,
+  );
+}
+
+/** Compares the fields sent with what Tally now holds. */
+function confirmLedger(saved: Ledger, sent: Ledger): void {
+  const text = (value: string | undefined): string =>
+    (value ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join("\n");
+  const differs: string[] = [];
+  if (text(saved.name) !== text(sent.name)) differs.push("name");
+  if (saved.group.toLowerCase() !== sent.group.toLowerCase()) differs.push("group");
+  for (const field of ["address", "state", "country", "pincode", "gstin"] as const) {
+    if (sent[field] !== undefined && text(saved[field]) !== text(sent[field])) differs.push(field);
+  }
+  const type = sent.registrationType;
+  if (type && REGISTRATION[saved.registrationType ?? "unknown"] !== REGISTRATION[type]) {
+    differs.push("registrationType");
+  }
+  if (sent.billWise !== undefined && saved.billWise !== sent.billWise) differs.push("bill-wise");
+  if (sent.creditDays !== undefined && saved.creditDays !== sent.creditDays) {
+    differs.push("creditDays");
+  }
+  const opening = sent.openingBalance;
+  if (
+    opening &&
+    ((saved.openingBalance?.amountPaise ?? 0) !== opening.amountPaise ||
+      (opening.amountPaise !== 0 && saved.openingBalance?.side !== opening.side))
+  ) {
+    differs.push("opening balance");
+  }
+  if (differs.length === 0) return;
+  throw new TallyError(
+    "tally_exception",
+    `Tally saved the ledger "${sent.name}" differently from what was asked ` +
+      `(${differs.map(fieldLabel).join(", ")}). Check it in Tally.`,
     true,
   );
 }

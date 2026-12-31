@@ -395,6 +395,15 @@ export class TallyReader {
     period: Period,
     filter: string,
   ): Promise<VoucherDetail | null> {
+    return (await this.findWithXml(company, period, filter))?.detail ?? null;
+  }
+
+  /** As `findIn`, with the reply itself, so that lines can be sent back as Tally wrote them. */
+  protected async findWithXml(
+    company: string,
+    period: Period,
+    filter: string,
+  ): Promise<{ detail: VoucherDetail; xml: string } | null> {
     const xml = await this.transport.send(
       collectionRequest({ type: "Voucher", fetch: FULL_FIELDS, company, ...period, filter }),
     );
@@ -402,7 +411,7 @@ export class TallyReader {
     if (found.length > 1) {
       throw new TallyError("tally_exception", "Tally holds more than one entry with that id.");
     }
-    return found[0] ? voucherDetail(found[0]) : null;
+    return found[0] ? { detail: voucherDetail(found[0]), xml } : null;
   }
 
   async ledgerStatement(
@@ -557,6 +566,8 @@ export class TallyReader {
     const billed = new Map<string, number>();
     const bills: OutstandingBill[] = [];
     let totalPaise = 0;
+    let ownSidePaise = 0;
+    let oppositeSidePaise = 0;
     for (const node of collectionItems(xml, "BILL")) {
       const party = childText(node, "PARENT");
       const closing = signedPaise(childText(node, "CLOSINGBALANCE"));
@@ -567,6 +578,8 @@ export class TallyReader {
       const bucket = ageBucket(overdueDays);
       billed.set(party, (billed.get(party) ?? 0) + closing);
       totalPaise += sign * closing;
+      if (sign * closing > 0) ownSidePaise += sign * closing;
+      else oppositeSidePaise -= sign * closing;
       buckets[bucket] += sign * closing;
       bills.push({
         party,
@@ -585,7 +598,16 @@ export class TallyReader {
       if (rest !== 0) unbilled.push({ party, amountPaise: sign * rest });
     }
     bills.sort((a, b) => b.overdueDays - a.overdueDays || a.party.localeCompare(b.party));
-    return { kind, asOf, bills, totalPaise, buckets, unbilled };
+    return {
+      kind,
+      asOf,
+      bills,
+      totalPaise,
+      ownSidePaise,
+      oppositeSidePaise,
+      buckets,
+      unbilled,
+    };
   }
 }
 

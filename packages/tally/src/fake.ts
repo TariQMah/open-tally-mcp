@@ -12,6 +12,8 @@ export interface FakeLine {
   amount: number;
   bank?: Record<string, string>;
   bills?: { type: string; name: string; amount: number; period: string }[];
+  /** Other elements of the line, as XML, such as GST rate details. */
+  extra?: string;
 }
 
 export interface FakeVoucher {
@@ -51,6 +53,13 @@ export interface Fault {
   reply?: string;
 }
 
+const LINE_FIELDS = new Set([
+  "LEDGERNAME",
+  "ISDEEMEDPOSITIVE",
+  "AMOUNT",
+  "BANKALLOCATIONS.LIST",
+  "BILLALLOCATIONS.LIST",
+]);
 const COMPANY_GUID = "0f0f0f0f-0000-4000-8000-000000000001";
 
 const GROUPS: [name: string, parent: string, revenue: boolean, debit: boolean][] = [
@@ -371,7 +380,8 @@ export class FakeTally {
         `<ALLLEDGERENTRIES.LIST>${el("LEDGERNAME", line.ledger)}` +
         `${el("ISDEEMEDPOSITIVE", line.amount < 0 ? "Yes" : "No")}` +
         `${el("AMOUNT", amountText(line.amount))}` +
-        `<BANKALLOCATIONS.LIST>${bank}</BANKALLOCATIONS.LIST>${bills}</ALLLEDGERENTRIES.LIST>`
+        `<BANKALLOCATIONS.LIST>${bank}</BANKALLOCATIONS.LIST>${bills}${line.extra ?? ""}` +
+        "</ALLLEDGERENTRIES.LIST>"
       );
     });
     return (
@@ -500,7 +510,12 @@ export class FakeTally {
 
     const lines = children(node, "ALLLEDGERENTRIES.LIST").map((entry): FakeLine => {
       const bank = child(entry, "BANKALLOCATIONS.LIST");
+      const extra = entry.children
+        .filter((c) => !LINE_FIELDS.has(c.name))
+        .map(render)
+        .join("");
       return {
+        ...(extra ? { extra } : {}),
         ledger: childText(entry, "LEDGERNAME"),
         amount: signedPaise(childText(entry, "AMOUNT")),
         ...(bank ? { bank: Object.fromEntries(bank.children.map((c) => [c.name, c.text])) } : {}),
