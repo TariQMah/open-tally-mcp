@@ -259,7 +259,7 @@ export class TallyReader {
   async searchVouchers(company: string, search: VoucherSearch): Promise<VoucherSearchResult> {
     await this.requireCompany(company);
     const { voucherType, ledger, text, minPaise, maxPaise } = search;
-    const wantedLedger = ledger?.toLowerCase();
+    const wantedLedger = ledger === undefined ? undefined : loose(ledger);
     const wantedText = text?.toLowerCase();
     const found = (
       await this.#vouchers(
@@ -272,8 +272,7 @@ export class TallyReader {
       (v) =>
         (minPaise === undefined || v.totalPaise >= minPaise) &&
         (maxPaise === undefined || v.totalPaise <= maxPaise) &&
-        (wantedLedger === undefined ||
-          v.lines.some((l) => l.ledger.toLowerCase() === wantedLedger)) &&
+        (wantedLedger === undefined || v.lines.some((l) => loose(l.ledger) === wantedLedger)) &&
         (wantedText === undefined ||
           [v.narration, v.voucherNumber, v.reference, ...v.lines.map((l) => l.ledger)].some((s) =>
             s.toLowerCase().includes(wantedText),
@@ -335,8 +334,7 @@ export class TallyReader {
   ): Promise<LedgerStatement> {
     const start = monthStart(query.from);
     const ledgers = await this.ledgers(company, { from: start, to: nextMonthStart(query.to) });
-    const wanted = query.ledger.toLowerCase();
-    const ledger = ledgers.find((l) => l.name.toLowerCase() === wanted);
+    const ledger = findLedger(ledgers, query.ledger);
     if (!ledger) throw this.unknownLedger(query.ledger, ledgers);
 
     const types = await this.voucherTypes(company);
@@ -492,6 +490,24 @@ export class TallyReader {
     bills.sort((a, b) => b.overdueDays - a.overdueDays || a.party.localeCompare(b.party));
     return { kind, asOf, bills, totalPaise, buckets, unbilled };
   }
+}
+
+const loose = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * A ledger by name or alias, ignoring capitals. Names that differ only in surrounding spaces are
+ * real in old books, so an exact match wins and a loose one must be the only one.
+ */
+export function findLedger(ledgers: readonly LedgerInfo[], name: string): LedgerInfo | undefined {
+  const exact = name.toLowerCase();
+  const only = (found: LedgerInfo[]): LedgerInfo | undefined =>
+    found.length === 1 ? found[0] : undefined;
+  return (
+    ledgers.find((l) => l.name.toLowerCase() === exact) ??
+    ledgers.find((l) => l.name.toLowerCase() === loose(name)) ??
+    only(ledgers.filter((l) => loose(l.name) === loose(name))) ??
+    ledgers.find((l) => l.aliases.some((a) => loose(a) === loose(name)))
+  );
 }
 
 function ageBucket(days: number): AgeBucket {

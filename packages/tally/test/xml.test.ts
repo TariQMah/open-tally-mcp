@@ -33,6 +33,10 @@ describe("XML escaping", () => {
     expect(escapeXml("a\u0000b\u0004c\ud800d")).toBe("abcd");
   });
 
+  test("keeps spaces that are part of a name", () => {
+    expect(childText(parseXml("<A><B> Rent </B></A>").children[0], "B")).toBe(" Rent ");
+  });
+
   test("reads Tally's own control markers and refuses broken replies", () => {
     const xml = "<A><B>&#4; Not Applicable</B><C.LIST>   </C.LIST></A>";
     expect(childText(parseXml(xml).children[0], "B")).toBe("Not Applicable");

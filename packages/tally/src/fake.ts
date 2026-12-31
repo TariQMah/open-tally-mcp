@@ -19,6 +19,8 @@ export interface FakeVoucher {
   alterId: number;
   remoteId: string;
   date: string;
+  /** Tally keeps its own copy of the date; an alter that leaves it out does not move it. */
+  effectiveDate?: string;
   type: string;
   number: string;
   narration: string;
@@ -341,7 +343,8 @@ export class FakeTally {
     });
     return (
       `<VOUCHER REMOTEID="${escapeXml(v.remoteId || this.guid(v.masterId))}">` +
-      `${el("DATE", compactDate(v.date))}${el("GUID", this.guid(v.masterId))}` +
+      `${el("DATE", compactDate(v.date))}` +
+      `${el("EFFECTIVEDATE", compactDate(v.effectiveDate ?? v.date))}${el("GUID", this.guid(v.masterId))}` +
       `${el("MASTERID", ` ${v.masterId}`)}${el("ALTERID", ` ${v.alterId}`)}` +
       `${el("VOUCHERTYPENAME", v.type)}${el("VOUCHERNUMBER", v.number)}` +
       `${el("PARTYLEDGERNAME", v.lines[0]?.ledger ?? "")}${el("NARRATION", v.narration)}` +
@@ -500,7 +503,9 @@ export class FakeTally {
       reference: childText(node, "REFERENCE"),
       lines,
     };
+    const effective = isoDate(childText(node, "EFFECTIVEDATE"));
     if (existing) {
+      existing.effectiveDate = effective || (existing.effectiveDate ?? existing.date);
       // Education mode reports success but keeps the old date.
       Object.assign(existing, fields, badDate ? {} : { date });
       existing.number = childText(node, "VOUCHERNUMBER") || existing.number;
@@ -513,6 +518,7 @@ export class FakeTally {
     const added = this.addVoucher({
       ...fields,
       date,
+      ...(effective ? { effectiveDate: effective } : {}),
       remoteId: tagged ? "" : remoteId,
       number: automatic
         ? String(this.vouchers.filter((v) => v.type === type).length + 1)

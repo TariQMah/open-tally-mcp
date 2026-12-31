@@ -14,7 +14,7 @@ import {
 
 import { TallyError } from "./errors.ts";
 import { collectionItems, importResult, type ImportResult } from "./parse.ts";
-import { remoteIdFor, TallyReader } from "./reader.ts";
+import { findLedger, remoteIdFor, TallyReader } from "./reader.ts";
 import { collectionRequest, importRequest } from "./requests.ts";
 import type {
   LedgerInfo,
@@ -133,7 +133,7 @@ export class TallyClient extends TallyReader {
       throw new TallyError("unsupported", "The voucher type of an entry cannot be changed.");
     }
     await this.requireDates(company, { from: voucher.date, to: voucher.date });
-    const lines = await this.#checkLedgers(company, voucher.lines);
+    const lines = await this.#checkLedgers(company, voucher.lines, current.lines);
     const next: Voucher = {
       ...voucher,
       lines,
@@ -203,10 +203,18 @@ export class TallyClient extends TallyReader {
   }
 
   /** Replaces each ledger name with Tally's own spelling, or explains which one is missing. */
-  async #checkLedgers(company: string, lines: VoucherLine[]): Promise<VoucherLine[]> {
+  async #checkLedgers(
+    company: string,
+    lines: VoucherLine[],
+    present: readonly { ledger: string }[] = [],
+  ): Promise<VoucherLine[]> {
     const ledgers = await this.ledgers(company);
     return lines.map((line) => {
-      const found = findLedger(ledgers, line.ledger);
+      // The shared form trims names, so keep the exact ledger the entry already uses.
+      const kept = present.find(
+        (p) => p.ledger.trim().toLowerCase() === line.ledger.trim().toLowerCase(),
+      );
+      const found = findLedger(ledgers, kept?.ledger ?? line.ledger);
       if (!found) throw this.unknownLedger(line.ledger, ledgers);
       return { ...line, ledger: found.name };
     });
@@ -389,14 +397,6 @@ function nextMonth(date: string): string {
   return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
 }
 
-function findLedger(ledgers: readonly LedgerInfo[], name: string): LedgerInfo | undefined {
-  const wanted = name.trim().toLowerCase();
-  return (
-    ledgers.find((l) => l.name.toLowerCase() === wanted) ??
-    ledgers.find((l) => l.aliases.some((a) => a.toLowerCase() === wanted))
-  );
-}
-
 function checkUnchanged(alterId: number, options: ChangeOptions): void {
   if (options.expectedAlterId !== undefined && options.expectedAlterId !== alterId) {
     throw new TallyError("changed", "This entry was changed in Tally in the meantime.");
@@ -456,6 +456,8 @@ function voucherBody(voucher: Voucher): string {
   });
   return (
     tag("DATE", date) +
+    // Otherwise Tally keeps the old effective date when an alter moves the entry.
+    tag("EFFECTIVEDATE", date) +
     tag("VOUCHERTYPENAME", type) +
     (voucher.voucherNumber ? tag("VOUCHERNUMBER", voucher.voucherNumber) : "") +
     // Sent even when empty, so an alter can clear them.

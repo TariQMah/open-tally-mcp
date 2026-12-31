@@ -312,6 +312,24 @@ describe("ledgers", () => {
     expect(await client.getLedger(C, "New")).toBeNull();
   });
 
+  test("keeps apart names that differ only by a space", async () => {
+    fake.addLedger("Rent ", "Indirect Expenses");
+    const made = fake.addVoucher({
+      date: "2025-04-01",
+      lines: [
+        { ledger: "Rent ", amount: -100 },
+        { ledger: "Cash", amount: 100 },
+      ],
+    });
+    const found = await client.getVoucher(C, { tallyId: fake.guid(made.masterId) });
+    await client.alterVoucher(C, found!.tallyId, found!.voucher!);
+    expect(fake.vouchers[0]!.lines[0]!.ledger).toBe("Rent ");
+    const period = { from: "2025-04-01", to: "2025-04-30" };
+    const spaced = await client.ledgerStatement(C, { ledger: "Rent ", ...period });
+    const plain = await client.ledgerStatement(C, { ledger: "Rent", ...period });
+    expect([spaced.entries.length, plain.entries.length]).toEqual([1, 0]);
+  });
+
   test("guards against Tally creating or changing the wrong ledger", async () => {
     const cash = { name: "CASH", group: "Indirect Expenses" };
     expect(await code(client.createLedger(C, cash))).toBe("already_exists");

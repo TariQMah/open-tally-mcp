@@ -1,0 +1,465 @@
+/**
+ * Checks this package against a real Tally. It writes, so it refuses to run unless asked for:
+ *
+ *   OTM_REAL_TALLY=1 bun packages/tally/scripts/real-check.ts
+ *
+ * Run it from the repository root. `.local/test-company.txt` (git-ignored) must hold the exact name
+ * of a disposable copy of a company, which must be the only one open. Everything created starts with OTM-TEST and is removed.
+ * Prints only pass or fail and counts, never names or figures from the company.
+ *
+ * Safe to interrupt: everything is written down in `.local/real-check-state.json` before it is
+ * created, and every run starts by removing what an earlier one left. `--clean` does only that.
+ */
+import type { Ledger, Voucher, VoucherLine } from "@otm/shared";
+
+import { collectionItems } from "../src/parse.ts";
+import { reportRequest, collectionRequest } from "../src/requests.ts";
+import { TallyClient, TallyError, tdlString } from "../src/index.ts";
+import { child, childText, parseXml } from "../src/xml.ts";
+import { signedPaise } from "../src/values.ts";
+
+const nameFile = Bun.file(process.env.OTM_COMPANY_FILE ?? ".local/test-company.txt");
+const company = (await nameFile.exists()) ? (await nameFile.text()).trim() : "";
+if (process.env.OTM_REAL_TALLY !== "1" || !company) {
+  console.error("Refused: set OTM_REAL_TALLY=1 and provide .local/test-company.txt.");
+  process.exit(2);
+}
+const client = new TallyClient({
+  port: Number(process.env.TALLY_PORT ?? 9000),
+  timeoutMs: 45_000,
+});
+const { companies } = await client.status();
+if (companies.length !== 1 || companies[0]?.name !== company) {
+  console.error("Refused: the named company must be the only one open in Tally.");
+  process.exit(2);
+}
+
+let failures = 0;
+function check(label: string, ok: boolean): void {
+  if (!ok) failures++;
+  console.log(`${ok ? "pass" : "FAIL"}  ${label}`);
+}
+async function fails(label: string, code: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+    check(label, false);
+  } catch (error) {
+    check(label, error instanceof TallyError && error.code === code);
+    if (!(error instanceof TallyError)) throw error;
+  }
+}
+
+const P = "OTM-TEST";
+const special = `${P} & <a> "q" 's' हिंदी`;
+const names = {
+  expense: `${P} Expense`,
+  other: `${P} Other`,
+  bank: `${P} Bank`,
+  cash: `${P} Cash`,
+  party: `${P} Party`,
+};
+const run = Date.now().toString(36);
+const id = (n: string): string => `${P}-${run}-${n}`;
+const day1 = "2025-12-01";
+const day2 = "2025-12-02";
+const day31 = "2025-12-31";
+const narration = `${P} "quoted" & <tagged>\nsecond line हिंदी`;
+
+const stateFile = process.env.OTM_STATE_FILE ?? ".local/real-check-state.json";
+interface State {
+  vouchers: { requestId: string; date: string }[];
+  ledgers: string[];
+}
+const state: State = (await Bun.file(stateFile).exists())
+  ? await Bun.file(stateFile).json()
+  : { vouchers: [], ledgers: [] };
+const save = () => Bun.write(stateFile, JSON.stringify(state));
+
+/** Writes down what is about to be created. */
+async function noteVoucher(requestId: string, date: string): Promise<void> {
+  state.vouchers.push({ requestId, date });
+  await save();
+}
+async function noteLedger(name: string): Promise<void> {
+  state.ledgers.push(name);
+  await save();
+}
+
+async function cleanUp(): Promise<void> {
+  let removedVouchers = 0;
+  let removedLedgers = 0;
+  for (const { requestId, date } of state.vouchers.toReversed()) {
+    const v = await client.getVoucher(company!, { requestId, date });
+    if (!v) continue;
+    await client.deleteVoucher(company!, v.tallyId, { date: v.date });
+    removedVouchers++;
+  }
+  const { vouchers } = await client.searchVouchers(company!, {
+    from: "2025-04-01",
+    to: day31,
+    text: P,
+    limit: 500,
+  });
+  // Entries that settle a bill go before the one that raised it.
+  for (const v of vouchers.toReversed()) {
+    if (v.lines.every((l) => l.ledger.startsWith(P))) {
+      await client.deleteVoucher(company!, v.tallyId, { date: v.date });
+      removedVouchers++;
+    }
+  }
+  for (const ledger of await client.ledgers(company!)) {
+    if (ledger.name.startsWith(P) || state.ledgers.includes(ledger.name)) {
+      await client.deleteLedger(company!, ledger.name);
+      removedLedgers++;
+    }
+  }
+  state.vouchers = [];
+  state.ledgers = [];
+  await save();
+  console.log(`      removed ${removedVouchers} vouchers and ${removedLedgers} ledgers`);
+}
+
+async function writes(c: string): Promise<void> {
+  const make = async (ledger: Ledger) => {
+    // A refused duplicate is an existing ledger, so only new test names are written down.
+    if (ledger.name.startsWith(P)) await noteLedger(ledger.name);
+    return client.createLedger(c, ledger);
+  };
+  await make({ name: names.expense, group: "Indirect Expenses" });
+  await make({ name: names.other, group: "Indirect Expenses" });
+  await make({ name: names.bank, group: "Bank Accounts" });
+  await make({ name: names.cash, group: "Cash-in-Hand" });
+  await make({ name: names.party, group: "Sundry Debtors", billWise: true, creditDays: 30 });
+
+  const details: Ledger = {
+    name: special,
+    group: "Sundry Creditors",
+    address: `${P} line one & <two>\n${P} line two`,
+    state: "Maharashtra",
+    country: "India",
+    pincode: "400001",
+    gstin: "27ABCDE1234F1Z5",
+    registrationType: "regular",
+    billWise: true,
+    creditDays: 15,
+    openingBalance: { amountPaise: 1234, side: "credit" },
+  };
+  await make(details);
+  const read = await client.getLedger(c, special);
+  for (const key of Object.keys(details) as (keyof Ledger)[]) {
+    check(`ledger ${key} reads back`, Bun.deepEquals(read?.ledger[key], details[key]));
+  }
+  const filtered = await client.transport.send(
+    collectionRequest({
+      type: "Ledger",
+      fetch: "NAME",
+      company: c,
+      filter: `$Name = ${tdlString(special)}`,
+    }),
+  );
+  check(
+    "a name with quotes works in a TDL filter",
+    collectionItems(filtered, "LEDGER").length === 1,
+  );
+  await fails("creating an existing ledger is refused", "already_exists", () =>
+    client.createLedger(c, { name: names.cash.toLowerCase(), group: "Cash-in-Hand" }),
+  );
+  await fails("altering a missing ledger is refused", "not_found", () =>
+    client.alterLedger(c, `${P} Missing`, { name: `${P} Missing`, group: "Cash-in-Hand" }),
+  );
+  await noteLedger(`${P} Renamed`);
+  const renamed = await client.alterLedger(
+    c,
+    special,
+    { name: `${P} Renamed`, group: "Sundry Creditors" },
+    { expectedAlterId: read?.alterId },
+  );
+  check("rename keeps the ledger", renamed.masterId === read?.masterId);
+  await client.deleteLedger(c, renamed.name, { expectedAlterId: renamed.alterId });
+  check("ledger deleted", (await client.getLedger(c, renamed.name)) === null);
+
+  const pair = (debit: string, credit: string, amountPaise: number): VoucherLine[] => [
+    { ledger: debit, side: "debit", amountPaise },
+    { ledger: credit, side: "credit", amountPaise },
+  ];
+  const bank = {
+    transactionType: "neft",
+    instrumentNumber: "000123",
+    instrumentDate: day1,
+    bankName: `${P} Bank Name`,
+  } as const;
+  const bill = `${P}-B1`;
+  const journal: Voucher = {
+    type: "journal",
+    date: day1,
+    narration,
+    voucherNumber: `${P}-J1`,
+    reference: `${P}-REF`,
+    lines: pair(names.party, names.other, 10000),
+  };
+  journal.lines[0]!.bills = [{ type: "new", name: bill, amountPaise: 10000, dueDate: day31 }];
+  const receipt: Voucher = {
+    type: "receipt",
+    date: day2,
+    narration,
+    lines: pair(names.bank, names.party, 4000),
+  };
+  receipt.lines[0]!.bank = bank;
+  receipt.lines[1]!.bills = [{ type: "against", name: bill, amountPaise: 4000 }];
+  const payment: Voucher = {
+    type: "payment",
+    date: day31,
+    narration,
+    lines: pair(names.expense, names.bank, 2500),
+  };
+  payment.lines[1]!.bank = { transactionType: "cheque", instrumentNumber: "000124" };
+  const contra: Voucher = {
+    type: "contra",
+    date: day31,
+    narration,
+    lines: pair(names.cash, names.bank, 1000),
+  };
+
+  for (const voucher of [journal, receipt, payment, contra]) {
+    const t = voucher.type;
+    await noteVoucher(id(t), voucher.date);
+    const created = await client.createVoucher(c, voucher, { requestId: id(t) });
+    check(`${t} created and read back`, !created.alreadyPosted && created.masterId > 0);
+    check(`${t} can be edited here`, created.saved.voucher !== null);
+    if (!created.saved.voucher) console.log(`      ${created.saved.unsupported.join(", ")}`);
+    check(`${t} narration survives`, created.saved.narration === narration);
+    const again = await client.createVoucher(c, voucher, { requestId: id(t) });
+    check(
+      `${t} repeat does not post twice`,
+      again.alreadyPosted && again.tallyId === created.tallyId,
+    );
+    const found = await client.getVoucher(c, { requestId: id(t), date: voucher.date });
+    check(`${t} found by request id`, found?.tallyId === created.tallyId);
+
+    const next: Voucher = { ...voucher, narration: `${P} altered` };
+    const altered = await client.alterVoucher(c, created.tallyId, next, {
+      expectedAlterId: created.alterId,
+      date: voucher.date,
+    });
+    check(
+      `${t} altered in place`,
+      altered.masterId === created.masterId &&
+        altered.alterId > created.alterId &&
+        altered.saved.narration === `${P} altered` &&
+        altered.voucherNumber === created.voucherNumber,
+    );
+    check(`${t} keeps its request id`, altered.saved.remoteId === `otm-${id(t)}`);
+    await fails(`${t} stale alter refused`, "changed", () =>
+      client.alterVoucher(c, created.tallyId, next, { expectedAlterId: created.alterId }),
+    );
+  }
+
+  const saved = await client.getVoucher(c, { requestId: id("journal"), date: day1 });
+  check(
+    "bill reference and due date read back",
+    Bun.deepEquals(saved?.lines.find((l) => l.bills)?.bills, journal.lines[0]!.bills),
+  );
+  const paid = await client.getVoucher(c, { requestId: id("receipt"), date: day2 });
+  check("bank details read back", Bun.deepEquals(paid?.lines.find((l) => l.bank)?.bank, bank));
+
+  const moved = { ...journal, date: day2, narration: `${P} moved` };
+  const movedResult = await client.alterVoucher(c, saved!.tallyId, moved);
+  check("alter can change the date", movedResult.saved.date === day2);
+  await client.alterVoucher(c, saved!.tallyId, journal);
+
+  await fails("unknown ledger refused with a suggestion", "not_found", () =>
+    client.createVoucher(
+      c,
+      { ...contra, lines: pair(`${P} Csh`, names.bank, 100) },
+      { requestId: id("missing") },
+    ),
+  );
+  await fails("Education mode date refused", "invalid", () =>
+    client.createVoucher(c, { ...contra, date: "2025-12-15" }, { requestId: id("date") }),
+  );
+  await fails("a ledger with entries cannot be deleted", "rejected", () =>
+    client.deleteLedger(c, names.bank),
+  );
+
+  const statement = await client.ledgerStatement(c, {
+    ledger: names.bank,
+    from: day2,
+    to: day31,
+  });
+  check(
+    "statement of the test bank ledger",
+    statement.entries.length === 3 &&
+      statement.opening.amountPaise === 0 &&
+      statement.closing.amountPaise === 500 &&
+      statement.closing.side === "debit" &&
+      statement.matchesTally === true,
+  );
+  const late = await client.ledgerStatement(c, { ledger: names.bank, from: day31, to: day31 });
+  check(
+    "statement opening balance",
+    late.opening.amountPaise === 4000 && late.opening.side === "debit",
+  );
+
+  const due = await client.outstanding(c, "receivable", day31);
+  const mine = due.bills.filter((b) => b.party === names.party);
+  check(
+    "outstanding bill after part payment",
+    mine.length === 1 && mine[0]!.amountPaise === 6000 && mine[0]!.dueDate === day31,
+  );
+  const early = await client.outstanding(c, "receivable", day1);
+  check(
+    "outstanding as of an earlier date",
+    early.bills.find((b) => b.party === names.party)?.amountPaise === 10000,
+  );
+
+  const search = await client.searchVouchers(c, {
+    from: day2,
+    to: day31,
+    ledger: names.bank,
+    voucherType: "Payment",
+  });
+  check("search by ledger and type", search.total === 1 && search.totalPaise === 2500);
+  const match = await client.findMaster(c, "otm test bnk", { kinds: ["ledger"] });
+  check("fuzzy search finds the bank ledger first", match[0]?.name === names.bank);
+
+  const gone = await client.getVoucher(c, { requestId: id("contra"), date: day31 });
+  await client.deleteVoucher(c, gone!.tallyId, { expectedAlterId: gone!.alterId, date: day31 });
+  check(
+    "voucher deleted",
+    (await client.getVoucher(c, { tallyId: gone!.tallyId, date: day31 })) === null,
+  );
+}
+
+/** Cross-checks on the company's own data. */
+async function reads(c: string): Promise<void> {
+  const booksFrom = (await client.requireCompany(c)).booksFrom;
+  const period = { from: "2025-04-01", to: day31 };
+  check("books start before the test period", booksFrom <= period.from);
+
+  const trial = await client.trialBalance(c, period);
+  console.log(`      trial balance: ${trial.rows.length} ledgers`);
+  check("trial balance debits equal credits", trial.differencePaise === 0);
+
+  // Group totals against Tally's own Trial Balance.
+  const groups = new Map((await client.groups(c)).map((g) => [g.name, g.parent]));
+  const primary = (group: string): string => {
+    let g = group;
+    while (groups.get(g)) g = groups.get(g)!;
+    return g;
+  };
+  const totals = new Map<string, number>();
+  for (const r of trial.rows) {
+    const key = r.group === "" ? r.ledger : primary(r.group);
+    const signed = r.closing.side === "debit" ? -r.closing.amountPaise : r.closing.amountPaise;
+    totals.set(key, (totals.get(key) ?? 0) + signed);
+  }
+  const xml = await client.transport.send(
+    reportRequest("Trial Balance", { company: c, ...period }),
+  );
+  let label = "";
+  let same = 0;
+  let different = 0;
+  for (const node of child(parseXml(xml), "ENVELOPE")?.children ?? []) {
+    if (node.name === "DSPACCNAME") label = childText(node, "DSPDISPNAME");
+    if (node.name !== "DSPACCINFO") continue;
+    const dr = signedPaise(childText(child(node, "DSPCLDRAMT"), "DSPCLDRAMTA"));
+    const cr = signedPaise(childText(child(node, "DSPCLCRAMT"), "DSPCLCRAMTA"));
+    if ((totals.get(label) ?? 0) === dr + cr) same++;
+    else different++;
+  }
+  console.log(`      Tally's own trial balance: ${same} lines agree, ${different} differ`);
+  check("trial balance agrees with Tally's report", different === 0 && same > 0);
+
+  const profit = await client.profitAndLoss(c, period);
+  const sheet = await client.balanceSheet(c, period);
+  check("profit and loss has lines", profit.lines.length > 0);
+  const net = sheet.lines
+    .filter((l) => l.level === "main")
+    .reduce((s, l) => s + (l.amount.side === "debit" ? -1 : 1) * l.amount.amountPaise, 0);
+  check("balance sheet balances", sheet.lines.length > 0 && net === 0);
+
+  const busy = trial.rows.filter(
+    (r) => r.group !== "" && r.opening.amountPaise !== r.closing.amountPaise,
+  );
+  const sample = busy.filter((_, i) => i % Math.ceil(busy.length / 5) === 0).slice(0, 5);
+  let agree = 0;
+  for (const row of sample) {
+    const s = await client.ledgerStatement(c, { ledger: row.ledger, ...period });
+    const closed =
+      s.closing.amountPaise === row.closing.amountPaise && s.closing.side === row.closing.side;
+    if (closed && s.matchesTally === true) agree++;
+  }
+  check(
+    `ledger statements match ledger balances (${agree}/${sample.length})`,
+    agree === sample.length,
+  );
+
+  for (const kind of ["receivable", "payable"] as const) {
+    const o = await client.outstanding(c, kind, day31);
+    console.log(
+      `      ${kind}: ${o.bills.length} bills, ${o.unbilled.length} parties with unbilled amounts`,
+    );
+  }
+}
+
+const lost = (error: unknown): boolean =>
+  error instanceof TallyError && ["timeout", "connection_lost", "not_running"].includes(error.code);
+const describe = (error: unknown): string =>
+  error instanceof TallyError
+    ? `${error.code}: ${error.message.replace(/"[^"]*"/g, '"…"')}`
+    : String(error);
+const notAnswering = () => {
+  console.log(
+    "STOPPED: Tally is not answering. Look at the Tally window, restart it if needed, then run " +
+      "this again with --clean to remove the test entries.",
+  );
+  process.exit(3);
+};
+
+// Ctrl+C finishes the request in hand, then cleans up.
+let interrupted = false;
+process.on("SIGINT", () => (interrupted = true));
+process.on("SIGTERM", () => (interrupted = true));
+const send = client.transport.send.bind(client.transport);
+let cleaning = false;
+client.transport.send = (xml, options) => {
+  if (interrupted && !cleaning) return Promise.reject(new Error("interrupted"));
+  return send(xml, options);
+};
+
+try {
+  cleaning = true;
+  await cleanUp();
+  cleaning = false;
+  if (!process.argv.includes("--clean")) {
+    await writes(company);
+    await reads(company);
+  }
+} catch (error) {
+  failures++;
+  console.log(`FAIL  stopped: ${describe(error)}`);
+  if (process.env.OTM_DEBUG && error instanceof Error) {
+    console.log(error.stack?.split("\n").slice(1, 6).join("\n"));
+  }
+}
+
+cleaning = true;
+try {
+  // After a lost reply, carry on only if Tally still answers.
+  await send(collectionRequest({ type: "Company", fetch: "NAME" }), { timeoutMs: 15_000 });
+  await cleanUp();
+  const left = (await client.ledgers(company)).filter((l) => l.name.startsWith(P)).length;
+  const vouchers = await client.searchVouchers(company, {
+    from: "2025-04-01",
+    to: day31,
+    text: P,
+  });
+  console.log(`      fresh search: ${vouchers.total} vouchers, ${left} ledgers with ${P}`);
+  check("nothing with the OTM-TEST prefix remains", left === 0 && vouchers.total === 0);
+} catch (error) {
+  if (lost(error)) notAnswering();
+  failures++;
+  console.log(`FAIL  clean-up: ${describe(error)}`);
+}
+console.log(failures === 0 ? "All checks passed." : `${failures} check(s) failed.`);
+process.exit(failures === 0 ? 0 : 1);

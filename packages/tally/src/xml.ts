@@ -80,7 +80,7 @@ export function parseXml(source: string): XmlNode {
       if (closing) {
         if (parent.name !== name || stack.length === 1) throw broken();
         if (parent.children.length === 0) {
-          parent.text = decodeXml(source.slice(last, match.index)).trim();
+          parent.text = leafText(source.slice(last, match.index));
         }
         stack.pop();
       } else {
@@ -96,6 +96,14 @@ export function parseXml(source: string): XmlNode {
   }
   if (stack.length !== 1 || root.children.length === 0) throw broken();
   return root;
+}
+
+/**
+ * Spaces are kept: two Tally ledgers can differ only by a trailing one. A blank element is empty,
+ * and the space after a control marker such as `&#4;` belongs to the marker.
+ */
+function leafText(raw: string): string {
+  return raw.trim() === "" ? "" : decodeXml(raw.replace(/^&#4; /, ""));
 }
 
 function broken(): TallyError {
