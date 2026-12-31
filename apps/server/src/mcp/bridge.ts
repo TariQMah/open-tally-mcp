@@ -32,19 +32,46 @@ interface Message {
   result?: Record<string, unknown>;
 }
 
-function startBackground(): void {
-  const command = Bun.isStandaloneExecutable
-    ? [process.execPath, BACKGROUND_FLAG]
-    : [process.execPath, join(import.meta.dir, "../main.ts"), BACKGROUND_FLAG];
-  // Detached, so that closing the AI app does not close the app with it.
+/** Set for the short-lived go-between that starts the background process. */
+const LAUNCH_ENV = "OTM_LAUNCH";
+
+/** This program, from the EXE or from source, with one argument. */
+function ownCommand(argument: string): string[] {
+  return Bun.isStandaloneExecutable
+    ? [process.execPath, argument]
+    : [process.execPath, join(import.meta.dir, "../main.ts"), argument];
+}
+
+function spawnDetached(command: string[], env: Record<string, string | undefined>): void {
   Bun.spawn(command, {
     cwd: dirname(process.execPath),
+    env,
     stdin: "ignore",
     stdout: "ignore",
     stderr: "ignore",
     detached: true,
     windowsHide: true,
   }).unref();
+}
+
+/**
+ * Starts the background process through a go-between that exits at once. AI apps may end the whole
+ * process tree of the program they started. Detaching is not enough on Windows, where the tree
+ * follows parent process ids; with the go-between gone, the chain from here to the app is broken.
+ *
+ * A Windows job object that kills on close and allows no silent breakaway still ends the app.
+ */
+export function startBackground(goBetween: string[] = ownCommand("mcp")): void {
+  spawnDetached(goBetween, { ...process.env, [LAUNCH_ENV]: "1" });
+}
+
+/** True when this process is the go-between: it has started the app and must now exit. */
+export function launchIfAsked(app: string[] = ownCommand(BACKGROUND_FLAG)): boolean {
+  if (!process.env[LAUNCH_ENV]) return false;
+  const env = { ...process.env };
+  delete env[LAUNCH_ENV];
+  spawnDetached(app, env);
+  return true;
 }
 
 /** Header values must be plain ASCII; the protocol wraps anything else like this. */
@@ -62,10 +89,11 @@ function neverSent(error: unknown): boolean {
 class BridgeError extends Error {}
 
 export async function runBridge(options: BridgeOptions = {}): Promise<void> {
+  if (launchIfAsked()) return;
   const input = options.input ?? Bun.stdin.stream();
   const write = options.write ?? ((line: string) => void process.stdout.write(line));
   const connection = options.connection ?? (() => readConnection());
-  const start = options.start ?? startBackground;
+  const start = options.start ?? (() => startBackground());
   const startTimeoutMs = options.startTimeoutMs ?? 20_000;
 
   let protocolVersion: string | undefined;
