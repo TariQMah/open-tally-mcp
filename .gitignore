@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.exe
+*.log
+*.sqlite*
+.env
+.env.*
+!.env.example
+# Raw data from a real Tally. Never commit.
+.local/
