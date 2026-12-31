@@ -1,7 +1,17 @@
 /**
  * HTTP API between the background process and the web page.
  *
+ * Login: the app opens the browser at `/#code=<code>`, with a code that works once and expires
+ * quickly. The page sends it to POST /api/session, which sets an HttpOnly, SameSite=Strict cookie.
+ * Every /api route except /api/health and /api/session returns 401 without that cookie. MCP uses
+ * its own token, which is never accepted on /api.
+ *
+ * Editing and approving name the draft `revision` the user saw. If the draft has changed since,
+ * the answer is HTTP 409 with `ApiError` and nothing happens.
+ *
  * GET    /api/health              HealthResponse
+ * GET    /api/session             SessionResponse
+ * POST   /api/session             SessionRequest -> SessionResponse (and the cookie)
  * GET    /api/status              StatusResponse
  * GET    /api/companies           CompaniesResponse
  * GET    /api/drafts              DraftListQuery -> DraftListResponse
@@ -33,6 +43,17 @@ export type ApiError = z.infer<typeof ApiErrorSchema>;
 
 export const HealthResponseSchema = z.object({ ok: z.literal(true), version: z.string() });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const SessionRequestSchema = z.strictObject({
+  /** The one-time code from the address the app opened. */
+  code: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{32,128}$/, "This sign-in link is not valid. Open the page again."),
+});
+export type SessionRequest = z.infer<typeof SessionRequestSchema>;
+
+export const SessionResponseSchema = z.object({ signedIn: z.boolean() });
+export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 
 export const StatusResponseSchema = z.object({
   version: z.string(),
@@ -74,16 +95,19 @@ export type DraftListResponse = z.infer<typeof DraftListResponseSchema>;
 export const DraftResponseSchema = z.object({ draft: DraftSchema });
 export type DraftResponse = z.infer<typeof DraftResponseSchema>;
 
+/** The draft revision the user was looking at. */
+const revision = z.int().min(1);
+
 /** The user's corrected entry. Parsing turns rupee amounts into paise. */
 export const DraftEditRequestSchema = z.discriminatedUnion("target", [
-  z.object({ target: z.literal("voucher"), after: VoucherInputSchema }),
-  z.object({ target: z.literal("ledger"), after: LedgerInputSchema }),
+  z.object({ target: z.literal("voucher"), revision, after: VoucherInputSchema }),
+  z.object({ target: z.literal("ledger"), revision, after: LedgerInputSchema }),
 ]);
 export type DraftEditRequest = z.input<typeof DraftEditRequestSchema>;
 
 const pin = z.string().regex(/^\d{4,8}$/, "The PIN is 4 to 8 digits.");
 
-export const ApproveRequestSchema = z.object({ pin: pin.optional() });
+export const ApproveRequestSchema = z.object({ revision, pin: pin.optional() });
 export type ApproveRequest = z.infer<typeof ApproveRequestSchema>;
 
 export const RejectRequestSchema = z.object({ reason: z.string().trim().max(500).optional() });

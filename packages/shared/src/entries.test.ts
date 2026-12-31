@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   allowedTransitions,
+  ApproveRequestSchema,
   canTransition,
   checkBalance,
   DraftEditRequestSchema,
@@ -9,6 +10,7 @@ import {
   DraftStatusSchema,
   LedgerInputSchema,
   LogDeleteRequestSchema,
+  SessionRequestSchema,
   VoucherInputSchema,
   VoucherSchema,
 } from "./index.ts";
@@ -95,6 +97,7 @@ describe("draft", () => {
     before: null,
     after: VoucherInputSchema.parse(payment),
     status: "draft",
+    revision: 1,
     originClient: "test",
     createdAt: "2027-01-01T10:00:00Z",
     updatedAt: "2027-01-01T10:00:00Z",
@@ -108,8 +111,22 @@ describe("draft", () => {
   });
 
   test("an edit request is parsed to paise", () => {
-    const request = DraftEditRequestSchema.parse({ target: "voucher", after: payment });
+    const request = DraftEditRequestSchema.parse({
+      target: "voucher",
+      revision: 1,
+      after: payment,
+    });
     expect(request.after).toEqual(VoucherInputSchema.parse(payment));
+  });
+
+  test("editing and approving must name the revision seen", () => {
+    expect(DraftEditRequestSchema.safeParse({ target: "voucher", after: payment }).success).toBe(
+      false,
+    );
+    expect(ApproveRequestSchema.safeParse({}).success).toBe(false);
+    expect(ApproveRequestSchema.safeParse({ revision: 0 }).success).toBe(false);
+    expect(ApproveRequestSchema.safeParse({ revision: 2 }).success).toBe(true);
+    expect(DraftSchema.safeParse({ ...draft, revision: 0 }).success).toBe(false);
   });
 
   test("status transitions", () => {
@@ -128,4 +145,10 @@ describe("draft", () => {
 test("log delete takes exactly one way of choosing", () => {
   expect(LogDeleteRequestSchema.safeParse({ all: true }).success).toBe(true);
   expect(LogDeleteRequestSchema.safeParse({ all: true, ids: ["1"] }).success).toBe(false);
+});
+
+test("a sign-in code must be long and URL safe", () => {
+  expect(SessionRequestSchema.safeParse({ code: "a".repeat(43) }).success).toBe(true);
+  expect(SessionRequestSchema.safeParse({ code: "1234" }).success).toBe(false);
+  expect(SessionRequestSchema.safeParse({ code: `${"a".repeat(43)}&x` }).success).toBe(false);
 });

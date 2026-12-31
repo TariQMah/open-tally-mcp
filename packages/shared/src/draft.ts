@@ -62,6 +62,8 @@ const draftShape = {
   /** Tally's identifier (or the ledger name) of the existing entry. `null` for a create. */
   targetId: z.string().nullable(),
   status: DraftStatusSchema,
+  /** Starts at 1 and goes up each time the content is edited. Approval names the one it saw. */
+  revision: z.int().min(1),
   originClient: z.string(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
