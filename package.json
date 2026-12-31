@@ -19,7 +19,7 @@
   "scripts": {
     "fmt": "bun fmt --no-script",
     "fmt:check": "bun fmt --no-script --check",
-    "lint": "bun lint --no-script",
+    "lint": "bun lint --no-script && bun lint --no-script --config eslint.vue.config.js \"apps/web/src/**/*.vue\"",
     "check": "bun check --no-script -p tsconfig.json && bun run --filter @otm/web check",
     "test": "bun test",
     "dev": "bun run --filter \"@otm/server\" --filter \"@otm/web\" dev",
