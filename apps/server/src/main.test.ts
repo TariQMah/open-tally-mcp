@@ -83,7 +83,8 @@ test("a second start asks the running copy to open its page", async () => {
   const printed = await new Response(first.stdout).text();
   // One link from the background start (from source), one asked for by the second start.
   expect(printed.match(/Sign in: /g)).toHaveLength(2);
-  expect(readConnection(dir)).toBeNull();
+  // Windows ends a process outright, so only elsewhere can it tidy up after a signal.
+  if (process.platform !== "win32") expect(readConnection(dir)).toBeNull();
 }, 30_000);
 
 test("a port used by another program gives a clear message", async () => {
