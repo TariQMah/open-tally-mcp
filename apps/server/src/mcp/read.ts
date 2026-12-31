@@ -1,0 +1,617 @@
+/** The tools that only read. */
+import { resolveMode, type Mode, type VoucherLine } from "@otm/shared";
+import type { LedgerInfo, ReportLine, VoucherDetail, VoucherSummary } from "@otm/tally";
+
+import {
+  DATA_NOTE,
+  entryId,
+  findCompany,
+  findLedger,
+  findNamed,
+  findVoucherById,
+  type Call,
+} from "./call.ts";
+import { ToolError } from "./errors.ts";
+import { showDate, financialYear, financialYearStart, type DateRange } from "./period.ts";
+import { amount, paginate, rupees } from "./text.ts";
+import {
+  choiceField,
+  companyField,
+  pageField,
+  periodFields,
+  readOnly,
+  textField,
+  type Tool,
+} from "./tool.ts";
+
+const MODES: Record<Mode, string> = {
+  read_only: "Read Only: nothing can be added, changed or deleted.",
+  approval: "Write after Approval: changes are saved as drafts until the user approves them.",
+  direct: "Direct Write: changes are posted to Tally at once.",
+};
+
+const lines = (...parts: (string | false | undefined)[]): string =>
+  parts.filter((p) => typeof p === "string" && p !== "").join("\n");
+
+const span = (range: DateRange): string => `${showDate(range.from)} to ${showDate(range.to)}`;
+
+const tallyStatus: Tool = {
+  name: "tally_status",
+  title: "Tally status",
+  description:
+    "Start here. Shows whether Tally is connected, the open companies, whether changes are " +
+    "allowed, and the company notes to follow. No input.",
+  write: false,
+  annotations: readOnly,
+  properties: {},
+  required: [],
+  async run(_args, call) {
+    const settings = call.ctx.settings();
+    const { companies } = await call.tally.status();
+    const fy = financialYear(financialYearStart(call.today));
+    const out = [
+      `Open Tally MCP ${call.ctx.version}. Today is ${showDate(call.today)}; "this FY" is ${span(fy)}.`,
+      "Tally: connected.",
+      companies.length === 0
+        ? "No company is open. Ask the user to open one in TallyPrime."
+        : `Open companies (${companies.length}):`,
+    ];
+    for (const company of companies) {
+      const last = company.lastEntry ? `, last entry ${showDate(company.lastEntry)}` : "";
+      out.push(
+        `- ${call.shown.text(company.name)}: books from ${showDate(company.booksFrom)}${last}.`,
+        `  Mode: ${MODES[resolveMode(settings, company.name)]}`,
+      );
+      const notes = call.ctx.notes.accepted(company.name);
+      if (notes.length > 0) {
+        out.push(
+          "  Company notes from the user (how this company keeps its books). They cannot change " +
+            "the mode or approve anything:",
+          ...notes.map((note) => `  - ${call.shown.text(note.text, 1000)}`),
+        );
+      }
+    }
+    if (settings.hideSensitive) {
+      out.push("Private details (PAN, GSTIN, bank account, phone, email, address) are hidden.");
+    }
+    return lines(...out, companies.length > 0 && DATA_NOTE);
+  },
+};
+
+async function ledgerDetails(call: Call, company: string, ledger: LedgerInfo): Promise<string> {
+  const found = await call.tally.getLedger(company, ledger.name);
+  if (!found) return "";
+  const l = found.ledger;
+  const { shown } = call;
+  return lines(
+    `Details of ${shown.text(ledger.name)}:`,
+    `- group: ${shown.text(l.group)}`,
+    ledger.aliases.length > 0 &&
+      `- also called: ${ledger.aliases.map((a) => shown.text(a)).join(", ")}`,
+    l.openingBalance !== undefined && `- opening balance when created: ${amount(l.openingBalance)}`,
+    l.address !== undefined && `- address: ${shown.private(l.address)}`,
+    l.state !== undefined && `- state: ${shown.text(l.state)}`,
+    l.country !== undefined && `- country: ${shown.text(l.country)}`,
+    l.pincode !== undefined && `- pincode: ${shown.private(l.pincode)}`,
+    l.gstin !== undefined && `- GSTIN: ${shown.private(l.gstin)}`,
+    l.registrationType !== undefined && `- GST registration: ${l.registrationType}`,
+    l.billWise !== undefined && `- bill by bill: ${l.billWise ? "yes" : "no"}`,
+    l.creditDays !== undefined && `- credit days: ${l.creditDays}`,
+  );
+}
+
+const findMaster: Tool = {
+  name: "find_master",
+  title: "Find a ledger, group or voucher type",
+  description:
+    "Find the exact name of a ledger, group or voucher type, or list the ledgers of a group. " +
+    'An exact ledger name also shows its details. Example: {"query": "hdfc"} or ' +
+    '{"group": "Sundry Debtors"}.',
+  write: false,
+  annotations: readOnly,
+  properties: {
+    query: textField("Part of the name."),
+    kind: choiceField(["ledger", "group", "voucher_type", "stock_item"]),
+    group: textField("List all ledgers under this group."),
+    company: companyField,
+    page: pageField,
+  },
+  required: [],
+  async run(args, call) {
+    const kind = args.choice("kind", {
+      ledger: ["ledgers", "account", "party"],
+      group: ["groups"],
+      voucher_type: ["vouchertypes"],
+      stock_item: ["stockitems", "item", "stock"],
+    });
+    const query = args.text("query");
+    const groupName = args.text("group");
+    const page = args.page();
+    if (kind === "stock_item") {
+      return "Stock items are not available yet. They are planned for a later release.";
+    }
+    const company = (await findCompany(call, args.text("company"))).name;
+    const { shown } = call;
+
+    if (query === undefined) {
+      if (kind === "group") {
+        const { rows, footer } = paginate(await call.tally.groups(company), page, "groups");
+        return lines(
+          ...rows.map((g) => `${shown.text(g.name)} (under ${shown.text(g.parent || "Primary")})`),
+          footer,
+          DATA_NOTE,
+        );
+      }
+      if (kind === "voucher_type") {
+        const types = await call.tally.voucherTypes(company);
+        return lines(
+          ...types.map((t) => `${shown.text(t.name)} (a kind of ${shown.text(t.parent)})`),
+          DATA_NOTE,
+        );
+      }
+      let ledgers = await call.tally.ledgers(company);
+      let title = `Ledgers (${ledgers.length})`;
+      if (groupName !== undefined) {
+        const groups = await call.tally.groups(company);
+        const group = findNamed(call, groups, groupName, "group").name;
+        const under = new Set([group]);
+        for (let added = true; added;) {
+          added = false;
+          for (const g of groups) {
+            if (under.has(g.parent) && !under.has(g.name)) {
+              under.add(g.name);
+              added = true;
+            }
+          }
+        }
+        ledgers = ledgers.filter((l) => under.has(l.group));
+        title = `Ledgers under ${shown.text(group)} (${ledgers.length})`;
+      }
+      const { rows, footer } = paginate(ledgers, page, "ledgers");
+      return lines(
+        `${title}:`,
+        ...rows.map((l) => `${shown.text(l.name)} (${shown.text(l.group)})`),
+        footer,
+        DATA_NOTE,
+      );
+    }
+
+    const kinds =
+      kind === "ledger"
+        ? (["ledger"] as const)
+        : kind === "group"
+          ? (["group"] as const)
+          : kind === "voucher_type"
+            ? (["voucherType"] as const)
+            : (["ledger", "group", "voucherType"] as const);
+    const matches = await call.tally.findMaster(company, query, { kinds: [...kinds] });
+    if (matches.length === 0) {
+      return `Nothing is like "${shown.clean(query)}". Try a shorter part of the name.`;
+    }
+    const exact = matches.filter((m) => m.score === 1 && m.kind === "ledger");
+    const [only, second] = exact;
+    const details =
+      only && !second
+        ? await ledgerDetails(call, company, await findLedger(call, company, only.name))
+        : "";
+    return lines(
+      "Best matches first:",
+      ...matches.map((m) => {
+        const label = m.kind === "voucherType" ? "voucher type" : m.kind;
+        const parent = m.parent ? `, under ${shown.text(m.parent)}` : "";
+        return `- ${shown.text(m.name)} (${label}${parent})${m.score === 1 ? " — exact" : ""}`;
+      }),
+      details,
+      DATA_NOTE,
+    );
+  },
+};
+
+function reportLine(call: Call, line: ReportLine): string {
+  const indent = line.level === "sub" ? "    " : "";
+  return `${indent}${call.shown.text(line.name)}: ${amount(line.amount)}`;
+}
+
+const getReport: Tool = {
+  name: "get_report",
+  title: "Accounting report",
+  description:
+    "Trial balance, profit and loss, or balance sheet for a period, with totals already " +
+    'calculated. Example: {"report": "profit_and_loss", "period": "last FY"}.',
+  write: false,
+  annotations: readOnly,
+  properties: {
+    report: choiceField(["trial_balance", "profit_and_loss", "balance_sheet", "stock_summary"]),
+    ...periodFields,
+    company: companyField,
+    page: pageField,
+  },
+  required: ["report"],
+  async run(args, call) {
+    const report = args.choice("report", {
+      trial_balance: ["trialbalance", "tb"],
+      profit_and_loss: ["profitandloss", "pl", "pandl", "pnl", "profitloss"],
+      balance_sheet: ["balancesheet", "bs"],
+      stock_summary: ["stocksummary", "stock"],
+    });
+    if (report === undefined) {
+      throw new ToolError('Give "report", for example "trial_balance" or "profit_and_loss".');
+    }
+    if (report === "stock_summary") return "The stock summary is not available yet.";
+    const range = args.range(call.today);
+    const page = args.page();
+    const company = (await findCompany(call, args.text("company"))).name;
+    const of = `of ${call.shown.text(company)}, ${span(range)}`;
+
+    if (report === "trial_balance") {
+      const tb = await call.tally.trialBalance(company, range);
+      const { rows, footer } = paginate(tb.rows, page, "ledgers");
+      const difference = tb.differencePaise;
+      return lines(
+        `Trial balance ${of}. Balances are as at ${showDate(range.to)}.`,
+        `Total debit ${rupees(tb.totalDebitPaise)}; total credit ${rupees(tb.totalCreditPaise)}.`,
+        difference !== 0 &&
+          `The two differ by ${rupees(Math.abs(difference))} (more ${difference > 0 ? "debit" : "credit"}). ` +
+            "This happens when opening balances do not tally, or stock is not kept in a ledger.",
+        ...rows.map(
+          (r) => `${call.shown.text(r.ledger)} (${call.shown.text(r.group)}): ${amount(r.closing)}`,
+        ),
+        footer,
+        DATA_NOTE,
+      );
+    }
+
+    const title = report === "profit_and_loss" ? "Profit and loss" : "Balance sheet";
+    const result =
+      report === "profit_and_loss"
+        ? await call.tally.profitAndLoss(company, range)
+        : await call.tally.balanceSheet(company, range);
+    const { rows, footer } = paginate(result.lines, page, "lines");
+    return lines(
+      `${title} ${of}.`,
+      "These are Tally's own lines and totals. Indented lines are parts of the line above them; " +
+        "do not add them again.",
+      ...rows.map((line) => reportLine(call, line)),
+      footer,
+      DATA_NOTE,
+    );
+  },
+};
+
+const getLedgerStatement: Tool = {
+  name: "get_ledger_statement",
+  title: "Ledger statement",
+  description:
+    "All transactions of one ledger with opening, running and closing balance. Also the way to " +
+    'get a balance. Example: {"ledger": "Cash", "period": "April 2026"}.',
+  write: false,
+  annotations: readOnly,
+  properties: {
+    ledger: textField("Exact ledger name."),
+    ...periodFields,
+    company: companyField,
+    page: pageField,
+  },
+  required: ["ledger"],
+  async run(args, call) {
+    const wanted = args.need("ledger", '"Cash"');
+    const range = args.range(call.today);
+    const page = args.page();
+    const company = (await findCompany(call, args.text("company"))).name;
+    const ledger = await findLedger(call, company, wanted);
+    const s = await call.tally.ledgerStatement(company, { ...range, ledger: ledger.name });
+    const { shown } = call;
+    const { rows, footer } = paginate(s.entries, page, "transactions");
+    return lines(
+      `Statement of ${shown.text(s.ledger)}, ${span(range)}. ${s.entries.length} transactions.`,
+      `Opening balance ${amount(s.opening)}. Total debit ${rupees(s.totalDebitPaise)}. ` +
+        `Total credit ${rupees(s.totalCreditPaise)}. Closing balance ${amount(s.closing)}.`,
+      s.matchesTally === false &&
+        "WARNING: the closing balance differs from the one Tally shows. Tell the user.",
+      ...rows.map((e) =>
+        [
+          showDate(e.date),
+          `${shown.clean(e.voucherTypeName)} ${shown.clean(e.voucherNumber)}`.trim(),
+          `${e.side} ${rupees(e.amountPaise)}`,
+          `balance ${amount(e.balance)}`,
+          `against ${e.against.map((a) => shown.text(a)).join(", ")}`,
+          e.narration !== "" && `narration ${shown.text(e.narration, 150)}`,
+          `id ${entryId(e)}`,
+        ]
+          .filter(Boolean)
+          .join(" | "),
+      ),
+      footer,
+      DATA_NOTE,
+    );
+  },
+};
+
+const getOutstanding: Tool = {
+  name: "get_outstanding",
+  title: "Outstanding bills",
+  description:
+    "Money to be received from customers (receivable) or paid to suppliers (payable), bill by " +
+    'bill with days overdue. Example: {"kind": "receivable"}.',
+  write: false,
+  annotations: readOnly,
+  properties: {
+    kind: choiceField(["receivable", "payable"]),
+    as_of: textField("Date. Today if left out."),
+    party: textField("Only this party's ledger."),
+    company: companyField,
+    page: pageField,
+  },
+  required: ["kind"],
+  async run(args, call) {
+    const kind = args.choice("kind", {
+      receivable: ["receivables", "debtors", "customers", "toreceive"],
+      payable: ["payables", "creditors", "suppliers", "topay"],
+    });
+    if (kind === undefined) throw new ToolError('Give "kind": "receivable" or "payable".');
+    const asOf = args.date("as_of", call.today) ?? call.today;
+    const page = args.page();
+    const partyName = args.text("party");
+    const company = (await findCompany(call, args.text("company"))).name;
+    const party =
+      partyName === undefined ? undefined : (await findLedger(call, company, partyName)).name;
+    const result = await call.tally.outstanding(company, kind, asOf);
+    const bills = result.bills.filter((b) => party === undefined || b.party === party);
+    const unbilled = result.unbilled.filter((u) => party === undefined || u.party === party);
+    const sign = kind === "receivable" ? "debit" : "credit";
+    const buckets = { notDue: 0, days1to30: 0, days31to60: 0, days61to90: 0, over90: 0 };
+    let billed = 0;
+    for (const bill of bills) {
+      const value = bill.side === sign ? bill.amountPaise : -bill.amountPaise;
+      buckets[bill.bucket] += value;
+      billed += value;
+    }
+    const other = unbilled.reduce((sum, u) => sum + u.amountPaise, 0);
+    const { shown } = call;
+    const { rows, footer } = paginate(bills, page, "bills");
+    const title = kind === "receivable" ? "To be received" : "To be paid";
+    return lines(
+      `${title} by ${shown.text(company)} as at ${showDate(asOf)}` +
+        `${party === undefined ? "" : `, party ${shown.text(party)}`}.`,
+      `Total ${rupees(billed + other)}: ${rupees(billed)} in ${bills.length} bills and ` +
+        `${rupees(other)} not held against any bill.`,
+      `Bills by days overdue: not yet due ${rupees(buckets.notDue)}; 1-30 ${rupees(buckets.days1to30)}; ` +
+        `31-60 ${rupees(buckets.days31to60)}; 61-90 ${rupees(buckets.days61to90)}; ` +
+        `over 90 ${rupees(buckets.over90)}.`,
+      "A negative total means an advance or credit in the party's favour.",
+      ...rows.map((b) =>
+        [
+          shown.text(b.party),
+          `bill ${shown.text(b.name)} of ${showDate(b.billDate)}, due ${showDate(b.dueDate)}`,
+          `${rupees(b.amountPaise)} ${b.side}`,
+          b.overdueDays > 0 ? `${b.overdueDays} days overdue` : "not yet due",
+        ].join(" | "),
+      ),
+      footer,
+      page === 1 && unbilled.length > 0 && "Not held against any bill:",
+      ...(page === 1 ? unbilled.slice(0, 50) : []).map(
+        (u) => `${shown.text(u.party)}: ${rupees(u.amountPaise)}`,
+      ),
+      page === 1 &&
+        unbilled.length > 50 &&
+        `…and ${unbilled.length - 50} more parties (in the total).`,
+      DATA_NOTE,
+    );
+  },
+};
+
+function voucherRow(call: Call, v: VoucherSummary): string {
+  const { shown } = call;
+  const names = (side: string): string => {
+    const all = v.lines.filter((l) => l.side === side).map((l) => shown.text(l.ledger));
+    return all.length > 3
+      ? `${all.slice(0, 3).join(", ")} +${all.length - 3} more`
+      : all.join(", ");
+  };
+  return [
+    `id ${entryId(v)}`,
+    showDate(v.date),
+    `${shown.clean(v.voucherTypeName)} ${shown.clean(v.voucherNumber)}`.trim(),
+    rupees(v.totalPaise),
+    `debit ${names("debit")} / credit ${names("credit")}`,
+    v.narration !== "" && `narration ${shown.text(v.narration, 150)}`,
+    v.cancelled && "CANCELLED (not in totals)",
+    v.optional && "OPTIONAL (not in totals)",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+}
+
+async function findVoucherType(call: Call, company: string, name: string): Promise<string> {
+  const types = await call.tally.voucherTypes(company);
+  const wanted = name.replace(/\s*(vouchers?|entry|entries)$/i, "") || name;
+  return findNamed(call, types, wanted, "voucher type").name;
+}
+
+const searchVouchers: Tool = {
+  name: "search_vouchers",
+  title: "Search entries",
+  description:
+    "Find vouchers (entries) by period, ledger or party, type, amount or words, with totals. " +
+    'Example: {"ledger": "Rent", "period": "last quarter"}.',
+  write: false,
+  annotations: readOnly,
+  properties: {
+    ...periodFields,
+    ledger: textField("Ledger or party name."),
+    voucher_type: textField("For example Payment, Receipt, Journal, Contra, Sales."),
+    text: textField("Words in the narration, number, reference or ledger names."),
+    amount: textField("Exact voucher total in rupees."),
+    min_amount: textField("Smallest total."),
+    max_amount: textField("Largest total."),
+    company: companyField,
+    page: pageField,
+  },
+  required: [],
+  async run(args, call) {
+    const range = args.range(call.today);
+    const page = args.page();
+    const exact = args.amount("amount", true);
+    const min = args.amount("min_amount", true) ?? exact;
+    const max = args.amount("max_amount", true) ?? exact;
+    const text = args.text("text");
+    const ledgerName = args.text("ledger");
+    const typeName = args.text("voucher_type");
+    const company = await findCompany(call, args.text("company"));
+    const name = company.name;
+    const ledger =
+      ledgerName === undefined ? undefined : (await findLedger(call, name, ledgerName)).name;
+    const voucherType =
+      typeName === undefined ? undefined : await findVoucherType(call, name, typeName);
+    const found = await call.tally.searchVouchers(name, {
+      ...range,
+      ...(ledger === undefined ? {} : { ledger }),
+      ...(voucherType === undefined ? {} : { voucherType }),
+      ...(text === undefined ? {} : { text }),
+      ...(min === undefined ? {} : { minPaise: min }),
+      ...(max === undefined ? {} : { maxPaise: max }),
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    const { shown } = call;
+    if (found.total === 0) {
+      return lines(
+        `No entries found in ${shown.text(name)}, ${span(range)}, with these filters.`,
+        company.lastEntry !== "" &&
+          `The newest entry in this company is dated ${showDate(company.lastEntry)}.`,
+      );
+    }
+    let total = 0;
+    let debit = 0;
+    let credit = 0;
+    for (const v of found.vouchers) {
+      if (v.cancelled || v.optional) continue;
+      total += v.totalPaise;
+      for (const line of v.lines) {
+        if (line.ledger !== ledger) continue;
+        if (line.side === "debit") debit += line.amountPaise;
+        else credit += line.amountPaise;
+      }
+    }
+    const { rows, footer } = paginate(found.vouchers, page, "entries");
+    return lines(
+      `${found.total} entries in ${shown.text(name)}, ${span(range)}, oldest first. ` +
+        `Their totals add up to ${rupees(total)}.`,
+      ledger !== undefined &&
+        `On ${shown.text(ledger)} in these entries: debit ${rupees(debit)}, credit ${rupees(credit)}.`,
+      ...rows.map((v) => voucherRow(call, v)),
+      footer,
+      DATA_NOTE,
+    );
+  },
+};
+
+function lineDetail(call: Call, line: VoucherLine | VoucherDetail["lines"][number]): string[] {
+  const { shown } = call;
+  const out = [`- ${line.side} ${shown.text(line.ledger)}: ${rupees(line.amountPaise)}`];
+  if (line.bank) {
+    const b = line.bank;
+    out.push(
+      [
+        `    paid by ${b.transactionType}`,
+        b.instrumentNumber && `number ${shown.text(b.instrumentNumber)}`,
+        b.instrumentDate && `dated ${showDate(b.instrumentDate)}`,
+        b.bankName && `bank ${shown.text(b.bankName)}`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    );
+  }
+  for (const bill of line.bills ?? []) {
+    out.push(
+      `    bill ${shown.text(bill.name ?? "")} (${bill.type}): ${rupees(bill.amountPaise)}` +
+        (bill.dueDate ? `, due ${showDate(bill.dueDate)}` : ""),
+    );
+  }
+  return out;
+}
+
+export function describeVoucher(call: Call, v: VoucherDetail): string {
+  const { shown } = call;
+  return lines(
+    `id ${entryId(v)}`,
+    `${shown.clean(v.voucherTypeName)} voucher ${shown.clean(v.voucherNumber)} dated ${showDate(v.date)}`,
+    v.cancelled && "This entry is CANCELLED.",
+    v.optional && "This entry is OPTIONAL: it is not in the books yet.",
+    v.party !== "" && `party: ${shown.text(v.party)}`,
+    ...v.lines.flatMap((line) => lineDetail(call, line)),
+    `total ${rupees(v.totalPaise)}`,
+    v.narration !== "" && `narration: ${shown.text(v.narration, 1000)}`,
+    v.reference !== "" && `reference: ${shown.text(v.reference)}`,
+    v.voucher
+      ? undefined
+      : `It cannot be edited here (it has ${v.unsupported.join(", ") || "details this app cannot keep"}); edit it in Tally.`,
+  );
+}
+
+const getVoucher: Tool = {
+  name: "get_voucher",
+  title: "Show one entry",
+  description:
+    'One voucher in full. Give the id from a search, like {"id": "2026-04-01:0000a1b2"}, or ' +
+    '{"voucher_number": "12", "voucher_type": "Payment"}.',
+  write: false,
+  annotations: readOnly,
+  properties: {
+    id: textField("Entry id from search_vouchers or get_ledger_statement."),
+    voucher_number: textField("Voucher number, if there is no id."),
+    voucher_type: textField("Payment, Receipt, Journal, ..."),
+    period: periodFields.period,
+    company: companyField,
+  },
+  required: [],
+  async run(args, call) {
+    const id = args.text("id");
+    const number = args.text("voucher_number");
+    const typeName = args.text("voucher_type");
+    const range = args.has("period") ? args.range(call.today) : undefined;
+    if (id === undefined && number === undefined) {
+      throw new ToolError('Give "id" from search_vouchers, or "voucher_number".');
+    }
+    const company = (await findCompany(call, args.text("company"))).name;
+    if (id !== undefined) {
+      return lines(describeVoucher(call, await findVoucherById(call, company, id)), DATA_NOTE);
+    }
+    const period = range ?? financialYear(financialYearStart(call.today));
+    const voucherType =
+      typeName === undefined ? undefined : await findVoucherType(call, company, typeName);
+    const found = await call.tally.searchVouchers(company, {
+      ...period,
+      ...(voucherType === undefined ? {} : { voucherType }),
+      text: number ?? "",
+      limit: Number.MAX_SAFE_INTEGER,
+    });
+    const matches = found.vouchers.filter((v) => v.voucherNumber === number);
+    const [only, second] = matches;
+    if (!only) {
+      throw new ToolError(
+        `No voucher number "${number}" from ${span(period)}. Give "period", or use search_vouchers.`,
+      );
+    }
+    if (second) {
+      return lines(
+        `Several vouchers have number "${number}". Call get_voucher again with one id:`,
+        ...matches.slice(0, 20).map((v) => voucherRow(call, v)),
+        DATA_NOTE,
+      );
+    }
+    return lines(
+      describeVoucher(call, await findVoucherById(call, company, entryId(only))),
+      DATA_NOTE,
+    );
+  },
+};
+
+export const READ_TOOLS: Tool[] = [
+  tallyStatus,
+  findMaster,
+  getReport,
+  getLedgerStatement,
+  getOutstanding,
+  searchVouchers,
+  getVoucher,
+];
