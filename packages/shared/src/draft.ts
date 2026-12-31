@@ -60,6 +60,10 @@ export const TallyResultSchema = z.object({
 });
 export type TallyResult = z.infer<typeof TallyResultSchema>;
 
+/** A ledger whose line must be sent back exactly as it is. */
+export const LockedLedgerSchema = z.object({ ledger: z.string(), reason: z.string().optional() });
+export type LockedLedger = z.infer<typeof LockedLedgerSchema>;
+
 const draftShape = {
   id: z.string().min(1),
   company: z.string().min(1),
@@ -74,6 +78,8 @@ const draftShape = {
   updatedAt: z.iso.datetime(),
   validationMessages: z.array(ValidationMessageSchema),
   tallyResult: TallyResultSchema.nullable(),
+  /** On a change to a voucher: lines the page should show as fixed. */
+  lockedLedgers: z.array(LockedLedgerSchema).optional(),
 };
 
 /** A change waiting for, or gone through, approval. */

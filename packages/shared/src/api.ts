@@ -162,7 +162,11 @@ export const LogDeleteRequestSchema = z.union([
 ]);
 export type LogDeleteRequest = z.infer<typeof LogDeleteRequestSchema>;
 
-export const LogDeleteResponseSchema = z.object({ deleted: z.int().nonnegative() });
+export const LogDeleteResponseSchema = z.object({
+  deleted: z.int().nonnegative(),
+  /** Set when something could not be removed, for the user to read. */
+  message: z.string().optional(),
+});
 export type LogDeleteResponse = z.infer<typeof LogDeleteResponseSchema>;
 
 /** Set, change or (with `newPin: null`) remove the approval PIN. */
