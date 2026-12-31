@@ -5,7 +5,8 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/main.ts"
+    "dev": "bun --watch src/main.ts",
+    "db:generate": "bun --bun drizzle-kit generate && bun scripts/embed-migrations.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
