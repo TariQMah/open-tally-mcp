@@ -59,6 +59,8 @@ Status:
   the client gives up. Details in `tally-notes.md`. Fixed: long periods are read in short pieces.
 - Tally client: second round reviewed. Third round: mailing name, read-back for ledgers, advances shown apart from
   bills, and how many real entries can be edited.
+- MCP tools, bridge and skills: reviewed and complete for wave 2. Still to do later: accuracy tests with real small
+  models, and a check that closing an AI app does not also close the background program.
 - Web page: first round reviewed. Pages, approval logic and screenshots are good. Second round in progress: ledger
   picker, entries that need checking shown on Home, PIN for every change that weakens protection.
 
