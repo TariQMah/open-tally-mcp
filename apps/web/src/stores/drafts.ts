@@ -32,6 +32,7 @@ export type ApproveOutcome =
   /** `stop`: the same would happen to the next entry too, for example a wrong PIN. */
   | { ok: false; message: string; stop: boolean };
 
+const FINISHED = "posted,failed,rejected,unknown,approved,posting";
 const OPEN_STATUSES: readonly DraftStatus[] = ["draft", "unknown", "approved", "posting"];
 const PAGE = 50;
 const CHANGED_TEXT =
@@ -206,7 +207,7 @@ export const useDraftsStore = defineStore("drafts", () => {
         const changed = find(id)?.revision !== revision;
         notices.value[id] = {
           kind: "warning",
-          text: changed ? `${message} ${CHANGED_TEXT}` : message,
+          text: changed ? CHANGED_TEXT : message,
         };
       } else if (status === 503) {
         // Tally could not be asked, so the app did not post anything.
@@ -352,10 +353,11 @@ export const useDraftsStore = defineStore("drafts", () => {
     historyLoading.value = true;
     const offset = more ? historyFetched.value : 0;
     try {
-      const path = `/api/drafts${query({ ...filter, limit: PAGE, offset })}`;
+      const { status, company } = filter;
+      const statuses = status ?? FINISHED;
+      const path = `/api/drafts${query({ statuses, company, limit: PAGE, offset })}`;
       const answer = await request("GET", path, DraftListResponseSchema);
-      const rows = answer.drafts.filter((draft) => draft.status !== "draft");
-      history.value = more ? [...history.value, ...rows] : rows;
+      history.value = more ? [...history.value, ...answer.drafts] : answer.drafts;
       historyFetched.value = offset + answer.drafts.length;
       historyTotal.value = answer.total;
       historyError.value = "";

@@ -35,6 +35,16 @@ describe("sign-in", () => {
 });
 
 describe("notes, settings and log", () => {
+  test("deleting the log needs the PIN when one is set", async () => {
+    const api = freshApp();
+    api.state.pin = "1234";
+    const store = useLogStore();
+    await store.load();
+    expect(await store.remove({ all: true })).toBeNull();
+    expect(store.removeError).toContain("PIN");
+    expect(await store.remove({ all: true, pin: "1234" })).toBe(4);
+  });
+
   test("adds, accepts and dismisses notes", async () => {
     const api = freshApp();
     const store = useCompaniesStore();
@@ -62,11 +72,14 @@ describe("notes, settings and log", () => {
     await store.load();
     store.selected = { l1: true, l3: true };
     store.filters.operation = "create";
+    await store.load();
+    store.selected = { l1: true, l3: true };
     expect(store.visible.map((entry) => entry.id)).toEqual(["l1", "l4"]);
     expect(store.selectedIds).toEqual(["l1"]);
     expect(await store.remove({ ids: store.selectedIds })).toBe(1);
     expect(api.state.log.map((entry) => entry.id)).toEqual(["l2", "l3", "l4"]);
     store.filters.operation = "";
+    await store.load();
     store.filters.search = "vehicle";
     expect(store.visible.map((entry) => entry.id)).toEqual(["l2"]);
   });

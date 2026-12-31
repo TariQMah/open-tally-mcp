@@ -3,9 +3,10 @@ import { RegistrationTypeSchema } from "@otm/shared";
 
 import { REGISTRATION_LABELS } from "../lib/format.ts";
 import type { LedgerForm } from "../lib/ledgerForm.ts";
+import MasterPicker from "./MasterPicker.vue";
 
 // The form object belongs to the store and is edited in place, so a refresh cannot lose it.
-defineProps<{ form: LedgerForm }>();
+defineProps<{ form: LedgerForm; company: string }>();
 
 const registrations = [
   { value: "", label: "Not set" },
@@ -26,7 +27,7 @@ const sides = [
   <div class="fields">
     <!-- eslint-disable vue/no-mutating-props -->
     <q-input v-model="form.name" outlined dense label="Ledger name" />
-    <q-input v-model="form.group" outlined dense label="Group" />
+    <MasterPicker v-model="form.group" kind="group" :company="company" label="Group" />
     <q-input v-model="form.address" outlined dense autogrow label="Address" />
     <q-input v-model="form.state" outlined dense label="State" />
     <q-input v-model="form.country" outlined dense label="Country" />

@@ -100,3 +100,9 @@ export function describeDraft(draft: Draft): string {
   const ledgers = voucher.lines.map((line) => line.ledger).join(", ");
   return `${formatDate(voucher.date)} · ₹${total} · ${ledgers}`;
 }
+
+export const notInTally = (draft: Draft): boolean =>
+  draft.status === "unknown" && draft.tallyResult?.notInTally === true;
+
+export const statusLabel = (draft: Draft): string =>
+  notInTally(draft) ? "Not in Tally" : STATUS_LABELS[draft.status];

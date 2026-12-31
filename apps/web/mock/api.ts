@@ -27,6 +27,17 @@ import { DEMO_COMPANY, demoDrafts, demoLog, demoNotes, OTHER_COMPANY } from "./d
 
 export const DEMO_CODE = "demo-sign-in-code-0123456789abcdefgh";
 
+const DEMO_LEDGERS: [string, string][] = [
+  ["Cash", "Cash-in-Hand"],
+  ["Driver Advance", "Loans & Advances (Asset)"],
+  ["Example Bank Current A/c", "Bank Accounts"],
+  ["Vehicle Expenses", "Indirect Expenses"],
+];
+const DEMO_GROUPS: [string, string][] = [
+  ["Sundry Creditors", "Current Liabilities"],
+  ["Sundry Debtors", "Current Assets"],
+];
+
 export type Scenario = "ok" | "tally-closed" | "no-company" | "empty";
 
 const fail = (status: number, message: string) => Response.json({ error: { message } }, { status });
@@ -50,6 +61,7 @@ export function createMockApi() {
     const all = (state.scenario === "empty" ? [] : state.drafts).filter(
       (draft) =>
         (!filter.status || draft.status === filter.status) &&
+        (!filter.statuses || filter.statuses.includes(draft.status)) &&
         (!filter.company || draft.company === filter.company),
     );
     const drafts = all.slice(filter.offset, filter.offset + filter.limit);
@@ -144,6 +156,8 @@ export function createMockApi() {
         state.scenario === "empty"
           ? 0
           : state.drafts.filter((draft) => draft.status === "draft").length,
+      needsCheck: state.drafts.filter((draft) => draft.status === "unknown").length,
+      educationMode: state.scenario === "ok" ? false : null,
     };
   }
 
@@ -168,6 +182,17 @@ export function createMockApi() {
 
     const [, , area = "", id = "", action = ""] = pathname.split("/").map(decodeURIComponent);
     if (area === "status") return Response.json(status());
+    if (area === "ledgers" || area === "groups") {
+      if (state.scenario === "tally-closed") return fail(503, "Tally did not answer.");
+      const wanted = (params["query"] ?? "").toLowerCase();
+      const names = area === "ledgers" ? DEMO_LEDGERS : DEMO_GROUPS;
+      const found = names.filter(([name]) => name.toLowerCase().includes(wanted));
+      return Response.json(
+        area === "ledgers"
+          ? { ledgers: found.map(([name, group]) => ({ name, group })) }
+          : { groups: found.map(([name, parent]) => ({ name, parent })) },
+      );
+    }
     if (area === "companies") return Response.json({ companies: companies() });
     if (area === "drafts") {
       if (!id) return listDrafts(DraftListQuerySchema.parse(params));
@@ -179,6 +204,7 @@ export function createMockApi() {
     }
     if (area === "log" && id === "delete") {
       const which = LogDeleteRequestSchema.parse(body);
+      if (state.pin !== null && which.pin !== state.pin) return fail(403, "The PIN is not right.");
       const before = state.log.length;
       state.log = state.log.filter((entry) => {
         if ("ids" in which) return !which.ids.includes(entry.id);
@@ -189,7 +215,14 @@ export function createMockApi() {
     }
     if (area === "log") {
       const filter = LogListQuerySchema.parse(params);
-      const all = state.log.filter((e) => !filter.company || e.company === filter.company);
+      const all = state.log.filter(
+        (e) =>
+          (!filter.company || e.company === filter.company) &&
+          (!filter.operation || e.operation === filter.operation) &&
+          (!filter.outcome || e.outcome === filter.outcome) &&
+          (!filter.from || e.at.slice(0, 10) >= filter.from) &&
+          (!filter.to || e.at.slice(0, 10) <= filter.to),
+      );
       const entries = all.slice(filter.offset, filter.offset + filter.limit);
       return Response.json({ entries, total: all.length });
     }
@@ -206,8 +239,7 @@ export function createMockApi() {
       if (method === "PUT") {
         const { pin, ...change } = SettingsUpdateSchema.parse(body);
         const risk = riskOf(state.settings, change);
-        const guarded = risk.direct || risk.companies.length > 0 || risk.address;
-        if (guarded && state.pin !== null && pin !== state.pin) {
+        if (risk.weakens && state.pin !== null && pin !== state.pin) {
           return fail(403, "The PIN is not right.");
         }
         state.settings = SettingsSchema.parse({ ...state.settings, ...change });

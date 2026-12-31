@@ -24,7 +24,7 @@ export function useGuardedSave(saved: () => unknown) {
     if (!before) return;
     const risk = riskOf(before, patch);
     const writes = risk.direct || risk.companies.length > 0;
-    const pinNeeded = before.approvalPinEnabled && (writes || risk.address);
+    const pinNeeded = before.approvalPinEnabled && risk.weakens;
     if (writes || pinNeeded) {
       store.error = "";
       Object.assign(state, { patch, risk, pinNeeded });

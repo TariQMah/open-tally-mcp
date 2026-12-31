@@ -6,8 +6,10 @@ import ConfirmDialog from "../components/ConfirmDialog.vue";
 import DateField from "../components/DateField.vue";
 import EntryChange from "../components/EntryChange.vue";
 import MessageBox from "../components/MessageBox.vue";
+import GuardedConfirm from "../components/GuardedConfirm.vue";
 import PageState from "../components/PageState.vue";
 import RetentionSelect from "../components/RetentionSelect.vue";
+import { useGuardedSave } from "../composables/useGuardedSave.ts";
 import { formatDate, formatDateTime, MODE_LABELS, OPERATION_LABELS } from "../lib/format.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
 import { useLogStore } from "../stores/log.ts";
@@ -19,8 +21,9 @@ const companies = useCompaniesStore();
 void store.load();
 void settings.load();
 void companies.load();
+const { filters } = store;
 watch(
-  () => store.filters.company,
+  () => [filters.company, filters.operation, filters.outcome, filters.from, filters.to].join("|"),
   () => void store.load(),
 );
 
@@ -36,7 +39,7 @@ const operations = [
 const OUTCOMES: Record<LogEntry["outcome"], string> = {
   posted: "Saved in Tally",
   failed: "Not saved",
-  unknown: "Check in Tally",
+  unknown: "Not confirmed",
 };
 const outcomes = [any, ...Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }))];
 
@@ -59,12 +62,26 @@ function askOlder(): void {
 function askAll(): void {
   asking.value = { body: { all: true }, text: "Delete the whole log, for every company?" };
 }
+const pin = ref("");
+const pinNeeded = computed(() => !!settings.settings?.approvalPinEnabled);
+const pinReady = computed(() => !pinNeeded.value || /^\d{4,8}$/.test(pin.value));
+
+function cancel(): void {
+  asking.value = null;
+  pin.value = "";
+  store.removeError = "";
+}
+/** The dialog stays open, showing why, if the app refuses. */
 async function confirm(): Promise<void> {
   const body = asking.value?.body;
-  asking.value = null;
-  if (body) deleted.value = await store.remove(body);
+  if (!body || !pinReady.value) return;
+  const count = await store.remove(pinNeeded.value ? { ...body, pin: pin.value } : body);
+  if (count === null) return;
+  deleted.value = count;
+  cancel();
 }
-const keep = (days: LogRetention) => void settings.update({ logRetentionDays: days });
+const guard = useGuardedSave(() => undefined);
+const keep = (days: LogRetention) => void guard.apply({ logRetentionDays: days });
 
 function title(entry: LogEntry): string {
   const side = entry.after ?? entry.before;
@@ -115,11 +132,12 @@ function title(entry: LogEntry): string {
       <p class="muted" role="status">
         Showing {{ store.visible.length }} of {{ store.total }} records.
         <span v-if="store.hasMore">
-          Filters other than Company look only at the {{ store.entries?.length }} loaded so far.
+          Search looks only at the {{ store.entries?.length }} loaded so far.
         </span>
       </p>
       <MessageBox v-if="deleted !== null" kind="success" class="q-mb-sm">
-        Deleted {{ deleted }} log records. Nothing in Tally was changed.
+        Deleted {{ deleted }} log {{ deleted === 1 ? "record" : "records" }}. Nothing in Tally was
+        changed.
       </MessageBox>
       <p v-if="!store.visible.length" class="muted">No records to show.</p>
 
@@ -177,7 +195,9 @@ function title(entry: LogEntry): string {
           :disable="settings.saving"
           @update:model-value="keep"
         />
-        <MessageBox v-if="settings.error" kind="error">{{ settings.error }}</MessageBox>
+        <MessageBox v-if="settings.error && !guard.state.patch" kind="error">
+          {{ settings.error }}
+        </MessageBox>
         <div class="actions">
           <q-btn
             outline
@@ -205,11 +225,28 @@ function title(entry: LogEntry): string {
       title="Delete log records?"
       confirm-label="Delete"
       danger
-      @cancel="asking = null"
+      :disable="!pinReady"
+      @cancel="cancel"
       @confirm="confirm"
     >
       <p>{{ asking?.text }}</p>
       <p>This cannot be undone. Nothing in Tally is changed.</p>
+      <q-input
+        v-if="pinNeeded"
+        v-model="pin"
+        outlined
+        autofocus
+        type="password"
+        inputmode="numeric"
+        autocomplete="off"
+        maxlength="8"
+        label="Approval PIN"
+        @keyup.enter="confirm"
+      />
+      <MessageBox v-if="store.removeError" kind="error" class="q-mt-sm">
+        {{ store.removeError }}
+      </MessageBox>
     </ConfirmDialog>
+    <GuardedConfirm :guard="guard" />
   </q-page>
 </template>

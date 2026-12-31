@@ -36,12 +36,12 @@ const status = computed(() => store.status);
           <h2>
             {{
               store.needsCheck === 1
-                ? "1 entry needs checking in Tally"
-                : `${store.needsCheck} entries need checking in Tally`
+                ? "1 entry was not finished"
+                : `${store.needsCheck} entries were not finished`
             }}
           </h2>
-          <p>Tally stopped answering while saving. Do not enter these again yet.</p>
-          <q-btn unelevated no-caps color="primary" to="/approvals" label="Check now" />
+          <p>Tally stopped answering while saving. Look at these before entering anything again.</p>
+          <q-btn unelevated no-caps color="primary" to="/approvals" label="Look now" />
         </MessageBox>
 
         <div class="tiles">
@@ -87,13 +87,10 @@ const status = computed(() => store.status);
           Direct Write is on. Entries from AI apps go into Tally without your approval.
         </MessageBox>
 
-        <details class="help">
-          <summary>Using Tally in Education mode?</summary>
-          <p>
-            Without a licence, TallyPrime only takes entries dated the 1st, 2nd or 31st of a month.
-            Ask for one of those dates, or activate your Tally licence.
-          </p>
-        </details>
+        <MessageBox v-if="status.educationMode" class="q-mt-md">
+          <strong>Tally is in Education mode.</strong> It only takes entries dated the 1st, 2nd or
+          31st of a month. Ask for one of those dates, or activate your Tally licence.
+        </MessageBox>
         <p class="muted">Version {{ status.version }}</p>
       </template>
     </PageState>

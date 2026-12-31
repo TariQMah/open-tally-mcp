@@ -23,7 +23,7 @@ const connection = computed(() => {
 const forYou = computed(() => (status.status?.pendingDrafts ?? 0) + status.needsCheck);
 const forYouText = computed(() => {
   const waiting = `${status.status?.pendingDrafts ?? 0} waiting for approval`;
-  return status.needsCheck ? `${waiting}, ${status.needsCheck} to check in Tally` : waiting;
+  return status.needsCheck ? `${waiting}, ${status.needsCheck} not finished` : waiting;
 });
 
 const themes: { value: Theme; label: string; icon: string }[] = [

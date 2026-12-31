@@ -2,6 +2,7 @@
 /** What happened to an entry that is no longer waiting. */
 import type { Draft } from "@otm/shared";
 
+import { notInTally } from "../lib/format.ts";
 import MessageBox from "./MessageBox.vue";
 
 defineProps<{ draft: Draft }>();
@@ -21,6 +22,10 @@ defineProps<{ draft: Draft }>();
       Read the reason above and correct the cause. Then ask your AI app to prepare the entry again.
       If you are unsure whether anything was saved, look in Tally first.
     </div>
+  </MessageBox>
+  <MessageBox v-else-if="notInTally(draft)" kind="warning" class="q-mt-sm">
+    <strong>Nothing was saved.</strong> Tally stopped answering, so it was checked afterwards: this
+    entry is not there. You can approve it again or reject it.
   </MessageBox>
   <MessageBox v-else-if="draft.status === 'unknown'" kind="warning" class="q-mt-sm">
     <strong>We do not know whether this was saved. Do not enter it again yet.</strong>

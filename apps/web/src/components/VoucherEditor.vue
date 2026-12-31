@@ -5,9 +5,10 @@ import { computed } from "vue";
 import { BILL_TYPE_LABELS, TRANSACTION_TYPE_LABELS, VOUCHER_TYPE_LABELS } from "../lib/format.ts";
 import { amountError, blankLine, totals, type VoucherForm } from "../lib/voucherForm.ts";
 import DateField from "./DateField.vue";
+import MasterPicker from "./MasterPicker.vue";
 
 // The form object belongs to the store and is edited in place, so a refresh cannot lose it.
-const props = defineProps<{ form: VoucherForm; fixedType?: boolean }>();
+const props = defineProps<{ form: VoucherForm; company: string; fixedType?: boolean }>();
 
 const sum = computed(() => totals(props.form));
 const types = VoucherTypeSchema.options.map((value) => ({
@@ -52,7 +53,7 @@ const rule = (text: string) => amountError(text) ?? true;
     <fieldset v-for="(line, index) in form.lines" :key="line.key" class="line">
       <legend>Line {{ index + 1 }}</legend>
       <div class="line__main">
-        <q-input v-model="line.ledger" outlined dense label="Ledger name" />
+        <MasterPicker v-model="line.ledger" kind="ledger" :company="company" label="Ledger name" />
         <q-input
           :model-value="line.debit"
           outlined

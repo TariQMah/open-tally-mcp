@@ -10,7 +10,13 @@ import EntryChange from "../components/EntryChange.vue";
 import MessageBox from "../components/MessageBox.vue";
 import PageState from "../components/PageState.vue";
 import { usePolling } from "../composables/usePolling.ts";
-import { describeDraft, draftTitle, formatDateTime, STATUS_LABELS } from "../lib/format.ts";
+import {
+  describeDraft,
+  draftTitle,
+  formatDateTime,
+  STATUS_LABELS,
+  statusLabel,
+} from "../lib/format.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
 import { useDraftsStore } from "../stores/drafts.ts";
 import { useSettingsStore } from "../stores/settings.ts";
@@ -146,7 +152,7 @@ watch(
       @retry="store.refresh()"
     >
       <section v-if="unsure.length" aria-labelledby="unsure">
-        <h2 id="unsure">Please check these in Tally</h2>
+        <h2 id="unsure">Not finished: please look at these</h2>
         <DraftCard v-for="draft in unsure" :key="draft.id" :draft="draft" @approve="approve" />
       </section>
 
@@ -189,9 +195,7 @@ watch(
       <article v-for="draft in store.history" :key="draft.id" class="card">
         <h3>
           <span class="chip" :class="`chip--${draft.operation}`">{{ draftTitle(draft) }}</span>
-          <span class="chip" :class="`chip--${draft.status}`">{{
-            STATUS_LABELS[draft.status]
-          }}</span>
+          <span class="chip" :class="`chip--${draft.status}`">{{ statusLabel(draft) }}</span>
         </h3>
         <div>{{ describeDraft(draft) }}</div>
         <div class="muted">

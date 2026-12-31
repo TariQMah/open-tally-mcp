@@ -34,7 +34,7 @@ const guard = useGuardedSave(() => status.refresh());
 function chooseMode(mode: Mode): void {
   if (mode !== settings.value?.mode) void guard.apply({ mode });
 }
-const keep = (days: LogRetention) => void store.update({ logRetentionDays: days });
+const keep = (days: LogRetention) => void guard.apply({ logRetentionDays: days });
 
 async function saveAddress(): Promise<void> {
   const parsed = TallyAddressSchema.safeParse({ host: host.value, port: Number(port.value) });
@@ -90,7 +90,7 @@ async function saveAddress(): Promise<void> {
             :model-value="settings.editScope === 'own'"
             :disable="store.saving"
             label="Only entries made through this app"
-            @update:model-value="store.update({ editScope: $event ? 'own' : 'any' })"
+            @update:model-value="guard.apply({ editScope: $event ? 'own' : 'any' })"
           />
           <p class="choice__text">
             When off, AI apps may also change or delete entries that you made in Tally, following
@@ -104,7 +104,7 @@ async function saveAddress(): Promise<void> {
             :model-value="settings.hideSensitive"
             :disable="store.saving"
             label="Hide sensitive details from AI apps"
-            @update:model-value="store.update({ hideSensitive: $event })"
+            @update:model-value="guard.apply({ hideSensitive: $event })"
           />
           <p class="choice__text">
             PAN, GSTIN, bank, phone and address details are not shown to AI apps. Your AI app may

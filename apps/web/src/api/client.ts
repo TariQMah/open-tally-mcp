@@ -84,6 +84,7 @@ export function query(params: Record<string, string | number | undefined>): stri
 }
 
 export function messageOf(error: unknown): string {
-  if (error instanceof ApiFailure) return [error.message, ...error.details].join(" ");
+  // The first detail is often the message again.
+  if (error instanceof ApiFailure) return [...new Set([error.message, ...error.details])].join(" ");
   return "Something went wrong. Please try again.";
 }

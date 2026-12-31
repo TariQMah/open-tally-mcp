@@ -2,7 +2,7 @@
 import { checkBalance, type Draft, formatMoney } from "@otm/shared";
 import { computed, nextTick, ref, watch } from "vue";
 
-import { draftTitle, formatDate, formatDateTime, STATUS_LABELS } from "../lib/format.ts";
+import { draftTitle, formatDate, formatDateTime, notInTally, statusLabel } from "../lib/format.ts";
 import { hasErrors, useDraftsStore } from "../stores/drafts.ts";
 import DraftResult from "./DraftResult.vue";
 import EntryChange from "./EntryChange.vue";
@@ -98,7 +98,7 @@ async function reject(): Promise<void> {
           <span v-if="summary.amount" class="card__amount">{{ summary.amount }}</span>
           <span v-if="summary.date">{{ summary.date }}</span>
           <span v-if="!waiting" class="chip" :class="`chip--${draft.status}`">
-            {{ STATUS_LABELS[draft.status] }}
+            {{ statusLabel(draft) }}
           </span>
         </h3>
         <div class="card__ledgers">{{ summary.text }}</div>
@@ -155,9 +155,10 @@ async function reject(): Promise<void> {
         <VoucherEditor
           v-if="edit.target === 'voucher'"
           :form="edit.form"
+          :company="draft.company"
           :fixed-type="draft.operation === 'alter'"
         />
-        <LedgerEditor v-else :form="edit.form" />
+        <LedgerEditor v-else :form="edit.form" :company="draft.company" />
         <MessageBox v-if="edit.errors.length" kind="error" class="q-mt-md">
           <ul class="plain">
             <li v-for="error in edit.errors" :key="error">{{ error }}</li>
@@ -251,7 +252,7 @@ async function reject(): Promise<void> {
               no-caps
               color="primary"
               icon="fact_check"
-              label="Check Tally and finish"
+              :label="notInTally(draft) ? 'Approve again' : 'Check Tally and finish'"
               :loading="busy"
               :disable="!store.canFinish(draft.id)"
               @click="$emit('approve', draft.id)"
@@ -259,14 +260,13 @@ async function reject(): Promise<void> {
             <q-btn
               outline
               no-caps
-              label="Give up on this entry"
+              :label="notInTally(draft) ? 'Reject' : 'Give up on this entry'"
               :disable="busy"
               @click="store.reject(draft.id, '')"
             />
           </div>
           <p class="muted q-mt-sm">
-            “Check Tally and finish” looks in Tally first, and saves the entry only if it is not
-            there. “Give up” also looks first, and works only if the entry is not there.
+            Tally is checked again first, so the entry is never saved twice.
           </p>
         </template>
       </template>
