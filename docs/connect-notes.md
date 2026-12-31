@@ -7,12 +7,12 @@ against our program.
 ## The command to put in settings files
 
 Installed builds must have AI apps start the expanded, absolute form of
-`%LOCALAPPDATA%\OpenTallyMCP\bin\open-tally-mcp.exe` with the single argument `mcp`. It is a copy outside the install
+`%LOCALAPPDATA%\OpenTallyMCP\bin\open-tally-mcp.exe` with the single argument `mcp`,
+as `bridgeCommand()` in `apps/server/src/update/locations.ts` returns it. It is a copy outside the install
 folder, because Velopack's updater ends every process running from the install folder (reported by the installer
 work; not checked here).
 
-The planned function is `bridgeCommand(): { command, args }` in `apps/server/src/update/locations.ts` (from source:
-Bun plus `main.ts`). **It does not exist yet**: import it only once it does. Older entries that point elsewhere
+Older entries that point elsewhere
 (`...\current\open-tally-mcp.exe`, or the stub above it) should be offered a repair.
 
 ## Apps to connect automatically
@@ -88,7 +88,7 @@ different package name and must not match). Claude Code: `~/.claude.json` or `cl
 
 | App | Where | Format | Source |
 |---|---|---|---|
-| Cursor | `~/.cursor/mcp.json` | `mcpServers`, `command`, `args` | [docs](https://docs.grok.com/build/agents-window/mcp) (where cursor.com now redirects) |
+| Cursor | `~/.cursor/mcp.json` | `mcpServers`, `command`, `args` | [docs](https://docs.grok.com/build/agents-window/mcp): `https://cursor.com/docs/context/mcp` answers 308 to it (checked) |
 | VS Code | Command "MCP: Open User Configuration" | `servers`, `"type":"stdio"`; the page calls this the older harness and points new Copilot setups to `~/.copilot/mcp-config.json` with `mcpServers` | [docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
 | Codex and ChatGPT desktop | `~/.codex/config.toml` | `[mcp_servers.name]`, `command`, `args`, `tool_timeout_sec` (default 60) | [docs](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) |
 | Gemini CLI | `~/.gemini/settings.json` | `mcpServers`, `timeout` in ms (default 10 minutes) | [docs](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md) |
@@ -112,7 +112,19 @@ format, so **leave it out until verified**.
 6. Shared schema additions (optional fields): `restartNeeded`, `needsRepair`, `snippet` (text to copy).
 7. "Test it": `POST /api/connect/:id/test`, start our own command (never an unknown one), speak JSON-RPC, call
    `tally_status`, answer `{ ok, message }`.
-8. **Process tree check, not done.** `startBackground()` in `mcp/bridge.ts` spawns detached, but the background
-   process is still a child of the bridge, so a tree kill (`taskkill /T`, as Claude Code does) or a job object may
-   end it. Test both on Windows with a harmless parent. If it dies, try starting it through a process that exits at
-   once, or through WMI.
+
+## Process tree check (done, 1 January 2027)
+
+Tested on Windows with a harmless parent. "Direct" is a plain detached start; "go-between" starts the app through a
+process that exits at once, which `mcp/bridge.ts` now does (`spawnOutsideTree`).
+
+| The AI app ends the server with | Direct | Go-between |
+|---|---|---|
+| Tree kill (`taskkill /T`, which Claude Code describes) | app ends | app stays |
+| Job object, kill on close, silent breakaway (what libuv and so Node use) | app stays | app stays |
+| Job object, kill on close, no silent breakaway | app ends | **app ends** |
+
+**Remaining limit:** the last row. No AI app is known to do this; none was tested. The libuv job does allow silent
+breakaway ([process.c](https://github.com/libuv/libuv/blob/v1.x/src/win/process.c)). Store (MSIX) Claude Desktop
+has not been checked. Starting through WMI (`Win32_Process.Create`) survived all three, but needs PowerShell and
+antivirus programs often flag it, so it was not used.
