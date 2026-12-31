@@ -1,0 +1,225 @@
+/**
+ * A stand-in for the background process, for development and tests only. It is not imported by
+ * anything under `src`, so it never reaches the built page.
+ */
+import {
+  ApproveRequestSchema,
+  defaultSettings,
+  DraftEditRequestSchema,
+  type DraftListQuery,
+  DraftListQuerySchema,
+  DraftSchema,
+  LogDeleteRequestSchema,
+  LogListQuerySchema,
+  NoteCreateRequestSchema,
+  NoteUpdateRequestSchema,
+  PinRequestSchema,
+  RejectRequestSchema,
+  resolveMode,
+  SessionRequestSchema,
+  SettingsSchema,
+  SettingsUpdateSchema,
+} from "@otm/shared";
+
+import { riskOf } from "../src/lib/guard.ts";
+
+import { DEMO_COMPANY, demoDrafts, demoLog, demoNotes, OTHER_COMPANY } from "./data.ts";
+
+export const DEMO_CODE = "demo-sign-in-code-0123456789abcdefgh";
+
+export type Scenario = "ok" | "tally-closed" | "no-company" | "empty";
+
+const fail = (status: number, message: string) => Response.json({ error: { message } }, { status });
+
+export function createMockApi() {
+  const state = {
+    signedIn: false,
+    scenario: "ok" as Scenario,
+    pin: null as string | null,
+    drafts: demoDrafts(),
+    log: demoLog(),
+    notes: demoNotes(),
+    settings: defaultSettings(),
+    /** Every approval request received, for tests. */
+    approvals: [] as { id: string; revision: number }[],
+  };
+  let clock = Date.UTC(2027, 0, 1, 6);
+  const now = () => new Date((clock += 1000)).toISOString();
+
+  function listDrafts(filter: DraftListQuery) {
+    const all = (state.scenario === "empty" ? [] : state.drafts).filter(
+      (draft) =>
+        (!filter.status || draft.status === filter.status) &&
+        (!filter.company || draft.company === filter.company),
+    );
+    const drafts = all.slice(filter.offset, filter.offset + filter.limit);
+    return Response.json({ drafts, total: all.length });
+  }
+
+  function draftRoute(method: string, id: string, action: string, body: unknown): Response {
+    const index = state.drafts.findIndex((draft) => draft.id === id);
+    const draft = state.drafts[index];
+    if (!draft) return fail(404, "That entry was not found.");
+    if (method === "GET") return Response.json({ draft });
+    const save = (changes: Record<string, unknown>) => {
+      const next = DraftSchema.parse({ ...draft, ...changes, updatedAt: now() });
+      state.drafts[index] = next;
+      return Response.json({ draft: next });
+    };
+    const unsure = draft.status === "unknown" && action !== "";
+    if (draft.status !== "draft" && !unsure) return fail(409, "This entry is no longer waiting.");
+    if (action === "reject") {
+      const { reason } = RejectRequestSchema.parse(body);
+      return save({
+        status: "rejected",
+        tallyResult: reason ? { ok: false, message: `Reason: ${reason}` } : null,
+      });
+    }
+    if (action === "approve") {
+      const request = ApproveRequestSchema.parse(body);
+      state.approvals.push({ id, revision: request.revision });
+      if (state.pin !== null && request.pin !== state.pin) return fail(403, "That PIN is wrong.");
+      if (request.revision !== draft.revision) return fail(409, "This entry was edited.");
+      if (state.scenario === "tally-closed") return fail(503, "Tally did not answer.");
+      return save({
+        status: "posted",
+        tallyResult: { ok: true, message: "Tally accepted the entry.", voucherNumber: "31" },
+      });
+    }
+    const edit = DraftEditRequestSchema.safeParse(body);
+    if (!edit.success) return fail(400, edit.error.issues[0]?.message ?? "Check the entry.");
+    if (edit.data.revision !== draft.revision) return fail(409, "This entry was edited.");
+    return save({ after: edit.data.after, revision: draft.revision + 1 });
+  }
+
+  function noteRoute(method: string, id: string, action: string, body: unknown): Response {
+    if (method === "POST" && !id) {
+      const input = NoteCreateRequestSchema.parse(body);
+      const time = now();
+      const note = {
+        id: `n${clock}`,
+        ...input,
+        status: "accepted" as const,
+        suggestedBy: null,
+        createdAt: time,
+        updatedAt: time,
+      };
+      state.notes.push(note);
+      return Response.json({ note });
+    }
+    const note = state.notes.find((item) => item.id === id);
+    if (!note) return fail(404, "That note was not found.");
+    if (method === "DELETE") {
+      state.notes = state.notes.filter((item) => item.id !== id);
+      return Response.json({ deleted: true });
+    }
+    if (action === "accept") note.status = "accepted";
+    else note.text = NoteUpdateRequestSchema.parse(body).text;
+    note.updatedAt = now();
+    return Response.json({ note });
+  }
+
+  function companies() {
+    const names = state.scenario === "empty" ? [] : [DEMO_COMPANY, OTHER_COMPANY];
+    return names.map((name) => ({
+      name,
+      open: name === DEMO_COMPANY && state.scenario === "ok",
+      effectiveMode: resolveMode(state.settings, name),
+      overrideMode: state.settings.companyModes[name] ?? null,
+    }));
+  }
+
+  function status() {
+    const connected = state.scenario !== "tally-closed";
+    return {
+      version: "0.0.1-mock",
+      tally: {
+        ...state.settings.tally,
+        connected,
+        message: connected ? "Tally is answering." : "Tally did not answer. It may be closed.",
+      },
+      openCompanies: state.scenario === "ok" ? [DEMO_COMPANY] : [],
+      mode: state.settings.mode,
+      pendingDrafts:
+        state.scenario === "empty"
+          ? 0
+          : state.drafts.filter((draft) => draft.status === "draft").length,
+    };
+  }
+
+  async function handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const { pathname } = url;
+    const method = request.method;
+    const body: unknown = await request.json().catch(() => undefined);
+    const params = Object.fromEntries(url.searchParams);
+
+    if (pathname === "/api/session") {
+      if (method === "POST") {
+        const parsed = SessionRequestSchema.safeParse(body);
+        if (!parsed.success || parsed.data.code !== DEMO_CODE) {
+          return fail(401, "This sign-in link is not valid. Open the page again.");
+        }
+        state.signedIn = true;
+      }
+      return Response.json({ signedIn: state.signedIn });
+    }
+    if (!state.signedIn) return fail(401, "Please sign in again.");
+
+    const [, , area = "", id = "", action = ""] = pathname.split("/").map(decodeURIComponent);
+    if (area === "status") return Response.json(status());
+    if (area === "companies") return Response.json({ companies: companies() });
+    if (area === "drafts") {
+      if (!id) return listDrafts(DraftListQuerySchema.parse(params));
+      return draftRoute(method, id, action, body);
+    }
+    if (area === "notes") {
+      if (method === "GET") return Response.json({ notes: state.notes });
+      return noteRoute(method, id, action, body);
+    }
+    if (area === "log" && id === "delete") {
+      const which = LogDeleteRequestSchema.parse(body);
+      const before = state.log.length;
+      state.log = state.log.filter((entry) => {
+        if ("ids" in which) return !which.ids.includes(entry.id);
+        if ("before" in which) return entry.at >= which.before;
+        return false;
+      });
+      return Response.json({ deleted: before - state.log.length });
+    }
+    if (area === "log") {
+      const filter = LogListQuerySchema.parse(params);
+      const all = state.log.filter((e) => !filter.company || e.company === filter.company);
+      const entries = all.slice(filter.offset, filter.offset + filter.limit);
+      return Response.json({ entries, total: all.length });
+    }
+    if (area === "settings" && id === "pin") {
+      const change = PinRequestSchema.parse(body);
+      if (state.pin !== null && change.currentPin !== state.pin) {
+        return fail(403, "The current PIN is wrong.");
+      }
+      state.pin = change.newPin;
+      state.settings = { ...state.settings, approvalPinEnabled: state.pin !== null };
+      return Response.json(state.settings);
+    }
+    if (area === "settings") {
+      if (method === "PUT") {
+        const { pin, ...change } = SettingsUpdateSchema.parse(body);
+        const risk = riskOf(state.settings, change);
+        const guarded = risk.direct || risk.companies.length > 0 || risk.address;
+        if (guarded && state.pin !== null && pin !== state.pin) {
+          return fail(403, "The PIN is not right.");
+        }
+        state.settings = SettingsSchema.parse({ ...state.settings, ...change });
+      }
+      return Response.json(state.settings);
+    }
+    return fail(404, "Not found.");
+  }
+
+  /** Same shape as the page's transport. */
+  const transport = (path: string, init: RequestInit) =>
+    handle(new Request(`http://127.0.0.1${path}`, init));
+
+  return { state, handle, transport };
+}
