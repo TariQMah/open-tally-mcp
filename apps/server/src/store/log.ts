@@ -6,7 +6,7 @@ import {
   type LogListQuery,
   type LogRetention,
 } from "@otm/shared";
-import { count, desc, eq, inArray, lt, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt } from "drizzle-orm";
 
 import type { Db } from "../db/open.ts";
 import { log } from "../db/schema.ts";
@@ -16,6 +16,12 @@ const DAY = 24 * 60 * 60 * 1000;
 
 const json = (value: unknown): string | null => (value === null ? null : JSON.stringify(value));
 const parsed = (value: string | null): unknown => (value === null ? null : JSON.parse(value));
+
+/** The moment a day starts on this PC, `later` days after `date`, as stored in the log. */
+function dayStart(date: string, later: number): string {
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+  return new Date(year, month - 1, day + later).toISOString();
+}
 
 export class LogStore {
   constructor(
@@ -50,8 +56,13 @@ export class LogStore {
   }
 
   list(query: LogListQuery): { entries: LogEntry[]; total: number } {
-    const where: SQL | undefined =
-      query.company === undefined ? undefined : eq(log.company, query.company);
+    const where = and(
+      query.company === undefined ? undefined : eq(log.company, query.company),
+      query.operation === undefined ? undefined : eq(log.operation, query.operation),
+      query.outcome === undefined ? undefined : eq(log.outcome, query.outcome),
+      query.from === undefined ? undefined : gte(log.at, dayStart(query.from, 0)),
+      query.to === undefined ? undefined : lt(log.at, dayStart(query.to, 1)),
+    );
     const total = this.db.orm.select({ n: count() }).from(log).where(where).get();
     const rows = this.db.orm
       .select()

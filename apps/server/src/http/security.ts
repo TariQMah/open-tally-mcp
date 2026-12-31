@@ -18,8 +18,9 @@ const hosts = (port: number): string[] => [`127.0.0.1:${port}`, `localhost:${por
 const HEADERS: [string, string][] = [
   [
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
+    "default-src 'self'; script-src 'self'; style-src 'self'; " +
+      // Quasar's own stylesheet draws a few small images from data: addresses.
+      "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   ],
   ["X-Content-Type-Options", "nosniff"],

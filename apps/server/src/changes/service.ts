@@ -53,7 +53,8 @@ export interface ChangeDependencies {
 export const APPROVER = "User in the web page";
 
 const READ_ONLY = "The mode is Read Only, so nothing is changed in Tally.";
-const NOT_THERE = "Checked Tally: the change is not there. It can be approved again.";
+const NOT_THERE =
+  "Checked Tally: this is not there, so nothing was saved. You can approve it again or reject it.";
 const UNKNOWN =
   "Tally stopped answering while this was being posted, so it may or may not be there. " +
   "Do not send it again. It will be looked up in Tally before anything else is done.";
@@ -183,8 +184,9 @@ export class Changes implements ChangeService {
       this.#finish(id, "unknown", "posted", result(true, finding.message, finding));
     } else if (finding.state === "conflict") {
       this.#finish(id, "unknown", "failed", result(false, finding.message));
-    } else {
-      this.deps.drafts.setResult(id, result(false, NOT_THERE));
+    } else if (!stored.draft.tallyResult?.notInTally) {
+      this.deps.drafts.setResult(id, notThere());
+      this.deps.log.record(this.deps.drafts.require(id), "unknown", NOT_THERE);
     }
     return finding;
   }
@@ -266,7 +268,7 @@ export class Changes implements ChangeService {
       failure instanceof TallyError && (failure.code === "rejected" || failure.code === "changed");
     // A retry that could not even start stays open, so it can be tried again.
     if (!sent && from === "unknown") {
-      const draft = this.#finish(id, "posting", "unknown", result(false, NOT_THERE));
+      const draft = this.#finish(id, "posting", "unknown", notThere());
       return { status: "unknown", draft, message: `${message} ${NOT_THERE}` };
     }
     if (!sent || refusedByTally) {
@@ -286,7 +288,7 @@ export class Changes implements ChangeService {
       if (finding.state === "conflict") {
         return { status: "failed", draft, message: finding.message };
       }
-      return { status: "unknown", draft, message: `${message} ${NOT_THERE}` };
+      return { status: "unknown", draft, message: NOT_THERE };
     } catch (lookup) {
       if (!(lookup instanceof TallyError)) throw lookup;
       return { status: "unknown", draft: unknown, message: UNKNOWN };
@@ -470,6 +472,9 @@ export class Changes implements ChangeService {
     return this.#queue(async () => {
       for (const stored of this.deps.drafts.withStatus("unknown")) {
         if (id !== undefined && stored.draft.id !== id) continue;
+        // Already looked up and absent: searching all the books again and again would only
+        // slow Tally. It is checked once more when the user approves or rejects it.
+        if (stored.draft.tallyResult?.notInTally) continue;
         if (Date.now() < this.#quietUntil) return;
         try {
           await this.deps.tally().client.status();
@@ -520,6 +525,8 @@ function result(
     ...(ids.voucherNumber ? { voucherNumber: ids.voucherNumber } : {}),
   };
 }
+
+const notThere = (): TallyResult => ({ ok: false, message: NOT_THERE, notInTally: true });
 
 const ledgerOf = (value: Draft["after"]): Ledger => {
   if (value === null || "lines" in value) throw new Error("Not a ledger.");

@@ -5,6 +5,7 @@ import {
   DraftListQuerySchema,
   LogDeleteRequestSchema,
   LogListQuerySchema,
+  MasterSearchQuerySchema,
   NoteCreateRequestSchema,
   NoteListQuerySchema,
   NoteUpdateRequestSchema,
@@ -15,6 +16,8 @@ import {
   SettingsUpdateSchema,
   type CompaniesResponse,
   type Draft,
+  type GroupListResponse,
+  type LedgerListResponse,
   type Settings,
   type StatusResponse,
 } from "@otm/shared";
@@ -25,22 +28,19 @@ import { getCookie, setCookie } from "hono/cookie";
 import { SESSION_SECONDS } from "../auth.ts";
 import type { Core } from "../core.ts";
 import { VERSION } from "../version.ts";
+import { EducationCheck } from "./education.ts";
 import { parse, parseBody, RequestError } from "./errors.ts";
+import { MasterCache } from "./masters.ts";
+import { needsPin } from "./weakens.ts";
 
 const COOKIE = "otm_session";
-
-/** Whether this change lets something be posted without approval that needed it before. */
-function turnsOnDirect(before: Settings, after: Settings): boolean {
-  if (after.mode === "direct" && before.mode !== "direct") return true;
-  const companies = [...Object.keys(before.companyModes), ...Object.keys(after.companyModes)];
-  return companies.some(
-    (c) => resolveMode(after, c) === "direct" && resolveMode(before, c) !== "direct",
-  );
-}
 
 export function createApi(core: Core): Hono {
   const { auth, changes, drafts, log, notes, settings } = core;
   const api = new Hono();
+  const tallyClient = () => core.tally().client;
+  const masters = new MasterCache(tallyClient);
+  const education = new EducationCheck(tallyClient);
 
   api.get("/health", (c) => c.json({ ok: true, version: VERSION }));
 
@@ -97,6 +97,8 @@ export function createApi(core: Core): Hono {
       openCompanies: names,
       mode: current.mode,
       pendingDrafts: drafts.countPending(),
+      educationMode: await education.read(names[0]),
+      needsCheck: drafts.countUnknown(),
     } satisfies StatusResponse);
   });
 
@@ -112,6 +114,21 @@ export function createApi(core: Core): Hono {
         overrideMode: current.companyModes[name] ?? null,
       })),
     } satisfies CompaniesResponse);
+  });
+
+  api.get("/ledgers", async (c) => {
+    const { company, query, limit } = parse(MasterSearchQuerySchema, c.req.query());
+    const found = await masters.search("ledger", company, query, limit);
+    return c.json({
+      ledgers: found.map((m) => ({ name: m.name, group: m.parent })),
+    } satisfies LedgerListResponse);
+  });
+  api.get("/groups", async (c) => {
+    const { company, query, limit } = parse(MasterSearchQuerySchema, c.req.query());
+    const found = await masters.search("group", company, query, limit);
+    return c.json({
+      groups: found.map((m) => ({ name: m.name, parent: m.parent })),
+    } satisfies GroupListResponse);
   });
 
   const draftOr404 = (id: string): Draft => {
@@ -145,18 +162,18 @@ export function createApi(core: Core): Hono {
   });
 
   api.get("/log", (c) => c.json(log.list(parse(LogListQuerySchema, c.req.query()))));
-  api.post("/log/delete", async (c) =>
-    c.json({ deleted: log.delete(await parseBody(c, LogDeleteRequestSchema)) }),
-  );
+  api.post("/log/delete", async (c) => {
+    const request = await parseBody(c, LogDeleteRequestSchema);
+    await auth.requirePin(request.pin);
+    return c.json({ deleted: log.delete(request) });
+  });
 
   api.get("/settings", (c) => c.json(settings.get()));
   api.put("/settings", async (c) => {
     const { pin, ...change } = await parseBody(c, SettingsUpdateSchema);
     const before = settings.get();
     const after = { ...before, ...change } as Settings;
-    const addressChanged =
-      after.tally.host !== before.tally.host || after.tally.port !== before.tally.port;
-    if (addressChanged || turnsOnDirect(before, after)) await auth.requirePin(pin);
+    if (needsPin(before, after)) await auth.requirePin(pin);
     const saved = settings.update(change);
     log.cleanUp(saved.logRetentionDays);
     return c.json(saved);

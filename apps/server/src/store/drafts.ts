@@ -146,9 +146,10 @@ export class DraftStore {
   list(query: DraftListQuery): { drafts: Draft[]; total: number } {
     const where: string[] = [];
     const values: SQLQueryBindings[] = [];
-    if (query.status !== undefined) {
-      where.push("status = ?");
-      values.push(query.status);
+    const statuses = [...(query.statuses ?? []), ...(query.status ? [query.status] : [])];
+    if (statuses.length > 0) {
+      where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
+      values.push(...statuses);
     }
     if (query.company !== undefined) {
       where.push("company = ?");
@@ -174,9 +175,17 @@ export class DraftStore {
   }
 
   countPending(): number {
+    return this.#count("draft");
+  }
+
+  countUnknown(): number {
+    return this.#count("unknown");
+  }
+
+  #count(status: DraftStatus): number {
     const row = this.db
-      .query<{ n: number }, []>("SELECT COUNT(*) AS n FROM drafts WHERE status = 'draft'")
-      .get();
+      .query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM drafts WHERE status = ?")
+      .get(status);
     return row?.n ?? 0;
   }
 

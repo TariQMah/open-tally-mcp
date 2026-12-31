@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import {
   DraftListResponseSchema,
+  GroupListResponseSchema,
   HealthResponseSchema,
+  LogListResponseSchema,
   SettingsSchema,
   StatusResponseSchema,
 } from "@otm/shared";
@@ -89,6 +91,8 @@ test("a sign-in code works once and gives a strict, HttpOnly cookie", async () =
 test.each([
   ["GET", "/api/status"],
   ["GET", "/api/companies"],
+  ["GET", "/api/ledgers?company=x"],
+  ["GET", "/api/groups?company=x"],
   ["GET", "/api/drafts"],
   ["GET", "/api/drafts/x"],
   ["PUT", "/api/drafts/x"],
@@ -231,6 +235,85 @@ test("a Direct Write override stored earlier needs the PIN to take effect", asyn
   expect((await put({ companyModes: { A: "direct", B: "read_only" } })).status).toBe(200);
   expect((await put({ perCompanyModesEnabled: true, pin: "1234" })).status).toBe(200);
   expect((await put({ companyModes: { A: "direct", B: "direct" } })).status).toBe(403);
+});
+
+test("with a PIN, loosening or removing evidence needs it; tightening does not", async () => {
+  const cookie = await signIn();
+  const put = (body: unknown) => call("/api/settings", { method: "PUT", cookie, body });
+  await put({ mode: "read_only", hideSensitive: true, editScope: "own" });
+  await h.core.auth.changePin({ newPin: "1234" });
+  for (const change of [
+    { mode: "approval" },
+    { hideSensitive: false },
+    { editScope: "any" },
+    { logRetentionDays: 30 },
+    { perCompanyModesEnabled: true, companyModes: { A: "approval" } },
+  ]) {
+    expect((await put(change)).status).toBe(403);
+  }
+  expect((await put({ logRetentionDays: null })).status).toBe(200);
+  expect((await put({ logRetentionDays: 180 })).status).toBe(403);
+  expect((await put({ logRetentionDays: 180, pin: "1234" })).status).toBe(200);
+
+  const remove = (body: unknown) => call("/api/log/delete", { method: "POST", cookie, body });
+  expect((await remove({ all: true })).status).toBe(403);
+  expect((await remove({ all: true, pin: "1111" })).status).toBe(403);
+  expect((await remove({ all: true, pin: "1234" })).status).toBe(200);
+});
+
+test("ledger and group pickers read Tally once for many keystrokes", async () => {
+  const cookie = await signIn();
+  const find = async (path: string, query: string): Promise<unknown> => {
+    const company = encodeURIComponent(h.company);
+    return (await call(`${path}?company=${company}&query=${query}`, { cookie })).json();
+  };
+  expect(await find("/api/ledgers", "hdfc")).toEqual({
+    ledgers: [{ name: "HDFC Bank A/c", group: "Bank Accounts" }],
+  });
+  const sent = h.fake.requests.length;
+  await find("/api/ledgers", "hdf");
+  await find("/api/ledgers", "");
+  expect(h.fake.requests.length).toBe(sent);
+  const groups = GroupListResponseSchema.parse(await find("/api/groups", "sundry"));
+  expect(groups.groups.map((g) => g.name)).toContain("Sundry Debtors");
+});
+
+test("status tells Education mode and how many entries need checking", async () => {
+  const cookie = await signIn();
+  h.fake.educationMode = true;
+  const status = StatusResponseSchema.parse(await (await call("/api/status", { cookie })).json());
+  expect(status).toMatchObject({ educationMode: true, needsCheck: 0 });
+});
+
+test("drafts can be listed by several statuses and the log filtered", async () => {
+  const cookie = await signIn();
+  const request = {
+    target: "voucher",
+    operation: "create",
+    company: h.company,
+    after: voucher(),
+  } as const;
+  const posted = await h.core.changes.submit(request, { client: "Test app" });
+  const rejected = await h.core.changes.submit(request, { client: "Test app" });
+  await h.core.changes.submit(request, { client: "Test app" });
+  if (posted.status !== "draft" || rejected.status !== "draft") throw new Error("no draft");
+  await h.core.changes.approve(posted.draft.id, 1);
+  await h.core.changes.reject(rejected.draft.id);
+
+  const listed = await call("/api/drafts?statuses=posted,rejected", { cookie });
+  expect(DraftListResponseSchema.parse(await listed.json()).total).toBe(2);
+
+  const count = async (query: string): Promise<number> => {
+    const response = await call(`/api/log?${query}`, { cookie });
+    return LogListResponseSchema.parse(await response.json()).total;
+  };
+  const now = new Date();
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join("-");
+  expect(await count(`from=${today}&to=${today}&operation=create&outcome=posted`)).toBe(1);
+  expect(await count("to=2001-01-01")).toBe(0);
+  expect(await count("outcome=failed")).toBe(0);
 });
 
 test("wrong PINs lock, even when sent all at once", async () => {

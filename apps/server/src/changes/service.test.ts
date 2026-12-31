@@ -334,6 +334,14 @@ describe("lost replies", () => {
     await expect(approve(draft)).rejects.toMatchObject({ status: 503 });
 
     h.fake.companyOpen = true;
+    if (!carriedOut) {
+      await h.core.changes.resolveUnknown();
+      expect(h.core.changes.getDraft(draft.id)?.tallyResult?.notInTally).toBe(true);
+      const sent = h.fake.requests.length;
+      // Not searched for again and again.
+      await h.core.changes.resolveUnknown();
+      expect(h.fake.requests.length).toBe(sent);
+    }
     expect((await approve(draft)).status).toBe("posted");
     expect(h.fake.vouchers).toHaveLength(1);
     expect(imports(h.fake)).toBe(carriedOut ? 1 : 2);
