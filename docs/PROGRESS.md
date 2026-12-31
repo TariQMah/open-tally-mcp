@@ -1,0 +1,49 @@
+# Progress and handover
+
+Updated 1 January 2027. Decisions and measurements are in `DESIGN.md`; working rules are in `../CLAUDE.md`.
+This file only tracks where the work stands.
+
+## How the work is run
+
+The main session orchestrates. Sub-agents (Sonnet, medium effort) do the building, each with its own paths.
+The orchestrator checks each report against the code and test results before starting the next wave.
+Local commits are allowed. Nothing is pushed.
+
+## Done
+
+- Requirements agreed with the owner, and design approved.
+- Checked on the owner's Windows PC: Bun EXE with Velopack, SQLite and web server; AOT; XML against ODBC.
+- Git repository created, with the design and contributor rules.
+
+## Wave 1: started, results not yet reviewed
+
+| Agent | Paths | Scope |
+|---|---|---|
+| Scaffold and shared types | root config, `packages/shared`, `apps/*`, `skills/README.md`, `scripts`, `.github` | Workspace, licence, schemas, minimal server and web app, normal and AOT EXE build, CI file |
+| Tally client | `packages/tally`, `docs/tally-notes.md` | XML transport, reads, writes proven on the real Tally, fake Tally for tests. Only this agent may use the real Tally |
+
+Review: run `bun fmt --check`, `bun lint`, `bun check`, `bun test`; read `docs/tally-notes.md`; confirm no
+`OTM-TEST` entries remain in Tally; confirm no real party names or figures were committed.
+
+## Next
+
+**Wave 2** (after wave 1 is reviewed)
+1. Server core: SQLite, settings, change workflow (draft, approve, re-check, post, read back), log and
+   retention, HTTP API, web page login, Host/Origin checks, approval PIN.
+2. MCP: v2 server over HTTP, older handshake accepted, `mcp` stdio bridge, the eleven tools, skills.
+3. Web page: Home, Approvals, Companies, Log, Settings.
+
+**Wave 3**
+1. Connect buttons: Claude Desktop, Claude Code, OpenCode, Pi; settings backup; copy-paste steps for others.
+2. Velopack installer and updates, start at login, release command for the signing PC. Test an update while the
+   `mcp` bridge is open.
+3. Accuracy tests with small cloud, local and open models.
+4. User documentation, then a security review.
+
+**Later:** Beta 2 adds GST sales/purchase and stock items.
+
+## Needed from the owner
+
+- Licensed TallyPrime at the office, for write tests on normal dates.
+- Details of the signing tool and USB token from the colleague who releases Pulse.
+- API keys or local models for the accuracy tests, when wave 3 starts.
