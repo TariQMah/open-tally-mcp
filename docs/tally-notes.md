@@ -119,6 +119,19 @@ Address a voucher as
   read back.
 - A refused alter (unbalanced, unknown ledger) reports `ERRORS` and leaves the entry unchanged.
 
+## Keeping what the package cannot express
+
+A ledger line on a GST voucher carries override fields (`GSTOVRDN…`, `GSTSOURCETYPE` and the like) and
+`RATEDETAILS.LIST`. Tried on test entries:
+
+- Rebuilding the line from ledger, side and amount **drops all of them**. Tally does not fill them in again.
+- Sending the line's own `<ALLLEDGERENTRIES.LIST>` back exactly as exported keeps every value, with nothing added,
+  also when the narration or date of the voucher changes.
+
+So an alter sends unchanged lines back as Tally wrote them (a line with bank or bill details only while the date
+stays), reads the voucher again and checks the values are still there. A change to a line that has rate details is
+refused. GST values are never worked out here.
+
 ## Ledgers
 
 - `ACTION="Create"` for an existing name (any capitals) **alters** it. `ACTION="Alter"` for a missing name **creates**
@@ -128,6 +141,8 @@ Address a voucher as
 - **A list of dated records is replaced as a whole.** Sending one `LEDMAILINGDETAILS.LIST` with only a pincode removes
   every other dated record and the state of that one. Read all of them, change the one in force and send all back.
 - Deleting a ledger with entries answers "Cannot be deleted!".
+- The mailing name is separate from the ledger name. It is changed only when the ledger had none, or when it was the
+  old name and the ledger is renamed.
 - Address, state, country, pincode (`LEDMAILINGDETAILS.LIST`), GSTIN and registration type (`LEDGSTREGDETAILS.LIST`),
   bill-wise, credit days and opening balance all read back as written.
 - Old books can hold ledger names that differ only by surrounding spaces. Do not trim names read from Tally.
