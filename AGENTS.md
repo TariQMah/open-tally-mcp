@@ -34,7 +34,8 @@ Commit each finished piece as you go, not everything at the end.
 - WSL cannot reach it directly. Use `powershell.exe` or Windows Bun (`bun.exe`) to
   `http://localhost:9000`.
 - Only the agent told to use the real Tally may do so. One request at a time.
-- Before any write, check that the only open company is `the test company`, a disposable
-  copy. Otherwise stop. Prefix everything you create with `OTM-TEST` and remove it afterwards.
-- Its data came from a real business. Never commit or print party names, figures or raw responses from it. Keep raw
+- Before any write, check that the only open company is the one named in `.local/test-company.txt` (git-ignored), a
+  disposable copy. No such file, or another company: stop. Prefix everything you create with `OTM-TEST` and remove
+  it afterwards.
+- Its data came from a real business. Never commit or print the company name, party names, figures or raw responses from it. Keep raw
   captures in `.local/` (git-ignored). Fixtures must be synthetic.
