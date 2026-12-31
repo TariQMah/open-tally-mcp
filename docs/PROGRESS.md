@@ -19,7 +19,10 @@ State at the last update of this file; `git log` shows what came after.
 **Later on 1 January 2027:** no new sub-agents; the running ones finish, then the session ends.
 - Tally client round 4: reviewed and accepted (`e746b30`). Last small piece: `changes/inspect.ts` uses `matchLines`.
 - Pushed up to `3b1762a`. Everything after it still needs a clean-clone test and scan, and all but the Tally work a review.
-- Web page polish, Connect and installer were still running. Check `git log` and `git status` for where they stopped.
+- Web page polish: finished (`ef18709` to `2cbf8d1`), not yet reviewed. Screenshots are in `.local/web-screenshots`.
+  To try in Edge or Chrome on Windows: Alt+D, Alt+G, Alt+1 to 6, F1, Ctrl+A. Not tested: screen reader, touch, AltGr.
+  Open: the Log does not mark an entry that Tally saved differently.
+- Connect and installer were still running. Check `git log` and `git status` for where they stopped.
 - Installer: confirm that no test install (name with "Test") is left on the PC. `update/start.ts` must start the app with
   `spawnOutsideTree`, or closing an AI app can stop it in the middle of a post.
 
