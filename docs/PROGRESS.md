@@ -1,13 +1,13 @@
 # Progress and handover
 
-Updated 1 January 2027. Decisions and measurements are in `DESIGN.md`; working rules are in `../CLAUDE.md`.
+Updated 1 January 2027. Decisions and measurements are in `DESIGN.md`; working rules are in `../AGENTS.md`.
 This file only tracks where the work stands.
 
 ## How the work is run
 
 The main session orchestrates. Sub-agents (Sonnet, medium effort) do the building, each with its own paths.
 The orchestrator checks each report against the code and test results before starting the next wave.
-Local commits are allowed. Nothing is pushed.
+Work is committed locally in small steps as it progresses. Nothing is pushed.
 
 ## Done
 

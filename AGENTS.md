@@ -15,6 +15,7 @@ Work only in the paths you were given. Commit only your own paths: `git add <pat
 `git commit -m "..." -- <paths>`. Never push, amend, rebase, reset, stash or switch branches.
 
 ## Commands
+Commit each finished piece as you go, not everything at the end.
 `bun fmt`, `bun lint`, `bun check`, `bun test`. All must pass before a commit. Do not weaken or skip a test to pass.
 
 ## Code
