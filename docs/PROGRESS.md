@@ -45,6 +45,15 @@ Education mode, and no test ledgers remain. Findings are in `tally-notes.md`. To
 Review: run `bun fmt --check`, `bun lint`, `bun check`, `bun test`; read `docs/tally-notes.md`; confirm no
 `OTM-TEST` entries remain in Tally; confirm no real party names or figures were committed.
 
+## Wave 2: started 1 January 2027
+
+| Agent | Paths | Scope |
+|---|---|---|
+| Tally client, second round | `packages/tally`, `docs/tally-notes.md` | Cause of the freeze, then the fixes above. Only this agent may use the real Tally |
+| Server core | `apps/server` except `src/mcp`, `packages/shared`, `scripts/build-exe.ts` | Item 1 below |
+| MCP | `apps/server/src/mcp`, `skills` | Item 2 below |
+| Web page | `apps/web` | Item 3 below |
+
 ## Next
 
 **Wave 2** (after wave 1 is reviewed)
