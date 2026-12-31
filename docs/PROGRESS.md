@@ -61,9 +61,8 @@ Status:
   bills, and how many real entries can be edited.
 - MCP tools, bridge and skills: reviewed and complete for wave 2. Still to do later: accuracy tests with real small
   models, and a check that closing an AI app does not also close the background program.
-- Server core: reviewed. Being closed: a duplicate that appears between drafting and approval must be shown before
-  posting, and database backups must not outlive deleted log records.
-- Not yet tried together: the built EXE, an AI app and the real Tally. Do this before wave 3.
+- Server core: reviewed and complete, including new-duplicate warnings at approval and backups that expire.
+- Not yet tried together: the built EXE, an AI app and the real Tally. Do this when the Tally client work is finished.
 - Web page: both rounds reviewed. The polish round (Lucide icons, design, keyboard, day-first dates) is in progress.
 
 ## Next
@@ -92,7 +91,7 @@ Carry into wave 2:
   - approving or deleting by key still shows the entry first and asks once; holding a key down never approves two.
 - Screen readers, 200% zoom, dark mode and the strict content security policy keep working.
 
-**Wave 3**
+**Wave 3** (items 1 and 2 started on 1 January 2027, because they do not touch the remaining wave 2 work)
 1. Connect buttons: Claude Desktop, Claude Code, OpenCode, Pi; settings backup; copy-paste steps for others.
 2. Velopack installer and updates, start at login, release command for the signing PC. Test an update while the
    `mcp` bridge is open.
