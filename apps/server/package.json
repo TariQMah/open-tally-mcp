@@ -8,7 +8,14 @@
     "dev": "bun --watch src/main.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
     "@otm/shared": "workspace:*",
+    "@otm/tally": "workspace:*",
+    "drizzle-orm": "1.0.0-rc.6",
     "hono": "catalog:"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "drizzle-kit": "1.0.0-rc.6"
   }
 }
