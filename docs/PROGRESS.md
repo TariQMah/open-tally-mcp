@@ -15,7 +15,12 @@ Work is committed locally in small steps as it progresses. Nothing is pushed.
 - Checked on the owner's Windows PC: Bun EXE with Velopack, SQLite and web server; AOT; XML against ODBC.
 - Git repository created, with the design and contributor rules.
 
-## Wave 1: started, results not yet reviewed
+## Wave 1
+
+Scaffold: reviewed on 1 January 2027. All four checks pass (47 tests). Two additions to the shared types were
+requested: a draft `revision`, so an approval applies only to what the user saw, and the web page login contract.
+
+Tally client: still being built, not reviewed.
 
 | Agent | Paths | Scope |
 |---|---|---|
@@ -32,6 +37,13 @@ Review: run `bun fmt --check`, `bun lint`, `bun check`, `bun test`; read `docs/t
    retention, HTTP API, web page login, Host/Origin checks, approval PIN.
 2. MCP: v2 server over HTTP, older handshake accepted, `mcp` stdio bridge, the eleven tools, skills.
 3. Web page: Home, Approvals, Companies, Log, Settings.
+
+Carry into wave 2:
+- The EXE hides its console window. Prove the `mcp` stdio bridge works from the built EXE, normal and AOT.
+- AOT places embedded files differently from the normal build. Test both.
+- On start, a draft left in `posting` by a crash becomes `unknown`, and Tally is searched before any retry.
+- Refuse to edit an entry that has details we cannot represent, so nothing is silently lost.
+- CI has never run, and the web pages are placeholders not yet viewed in a browser.
 
 **Wave 3**
 1. Connect buttons: Claude Desktop, Claude Code, OpenCode, Pi; settings backup; copy-paste steps for others.
