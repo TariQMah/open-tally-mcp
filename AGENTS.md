@@ -26,6 +26,8 @@ Commit each finished piece as you go, not everything at the end.
 - Escape everything placed in XML and TDL. Bad escaping has crashed Tally in other projects.
 - Bind to `127.0.0.1` only. No telemetry.
 - User-facing text is plain English for accountants, not developers.
+- Database: Drizzle for tables and migrations, direct `bun:sqlite` SQL with bound parameters where speed matters.
+  Never edit a released migration; add a new one.
 - Few dependencies. Pin exact versions.
 
 ## Real Tally

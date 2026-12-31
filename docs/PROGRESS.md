@@ -33,9 +33,9 @@ Review: run `bun fmt --check`, `bun lint`, `bun check`, `bun test`; read `docs/t
 ## Next
 
 **Wave 2** (after wave 1 is reviewed)
-1. Server core: SQLite, settings, change workflow (draft, approve, re-check, post, read back), log and
+1. Server core: SQLite with Drizzle migrations (tested from an older database, in both EXE builds), company notes, settings, change workflow (draft, approve, re-check, post, read back), log and
    retention, HTTP API, web page login, Host/Origin checks, approval PIN.
-2. MCP: v2 server over HTTP, older handshake accepted, `mcp` stdio bridge, the eleven tools, skills.
+2. MCP: v2 server over HTTP, older handshake accepted, `mcp` stdio bridge, the twelve tools, skills.
 3. Web page: Home, Approvals, Companies, Log, Settings.
 
 Carry into wave 2:
