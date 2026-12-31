@@ -6,6 +6,11 @@
  * Every /api route except /api/health and /api/session returns 401 without that cookie. MCP uses
  * its own token, which is never accepted on /api.
  *
+ * When a PIN is set, anything that weakens protection or removes evidence needs it (HTTP 403
+ * without it): approving, deleting log entries, shortening log retention, showing sensitive
+ * details, allowing changes to any entry, a mode that allows more (for all or one company) and a
+ * new Tally address.
+ *
  * Editing and approving name the draft `revision` the user saw. If the draft has changed since,
  * the answer is HTTP 409 with `ApiError` and nothing happens.
  *
@@ -14,6 +19,8 @@
  * POST   /api/session             SessionRequest -> SessionResponse (and the cookie)
  * GET    /api/status              StatusResponse
  * GET    /api/companies           CompaniesResponse
+ * GET    /api/ledgers             MasterSearchQuery -> LedgerListResponse
+ * GET    /api/groups              MasterSearchQuery -> GroupListResponse
  * GET    /api/drafts              DraftListQuery -> DraftListResponse
  * GET    /api/drafts/:id          DraftResponse
  * PUT    /api/drafts/:id          DraftEditRequest -> DraftResponse
@@ -35,12 +42,12 @@
  */
 import { z } from "zod";
 
-import { DraftSchema, DraftStatusSchema } from "./draft.ts";
+import { DraftSchema, DraftStatusSchema, OperationSchema } from "./draft.ts";
 import { LedgerInputSchema } from "./ledger.ts";
 import { LogEntrySchema } from "./log.ts";
 import { NoteSchema, NoteTextSchema } from "./note.ts";
 import { ModeSchema, TallyAddressSchema } from "./settings.ts";
-import { VoucherInputSchema } from "./voucher.ts";
+import { IsoDateSchema, VoucherInputSchema } from "./voucher.ts";
 
 export const ApiErrorSchema = z.object({
   error: z.object({ message: z.string(), details: z.array(z.string()).optional() }),
@@ -67,6 +74,10 @@ export const StatusResponseSchema = z.object({
   openCompanies: z.array(z.string()),
   mode: ModeSchema,
   pendingDrafts: z.int().nonnegative(),
+  /** `null` when unknown, for example with no company open. The server always sends it. */
+  educationMode: z.boolean().nullable().optional(),
+  /** Drafts whose outcome is `unknown`. The server always sends it. */
+  needsCheck: z.int().nonnegative().optional(),
 });
 export type StatusResponse = z.infer<typeof StatusResponseSchema>;
 
@@ -86,6 +97,12 @@ const offset = z.coerce.number().int().min(0).default(0);
 
 export const DraftListQuerySchema = z.object({
   status: DraftStatusSchema.optional(),
+  /** Several statuses, separated by commas: `posted,rejected,failed`. */
+  statuses: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(z.array(DraftStatusSchema))
+    .optional(),
   company: z.string().optional(),
   limit,
   offset,
@@ -119,7 +136,16 @@ export type ApproveRequest = z.infer<typeof ApproveRequestSchema>;
 export const RejectRequestSchema = z.object({ reason: z.string().trim().max(500).optional() });
 export type RejectRequest = z.infer<typeof RejectRequestSchema>;
 
-export const LogListQuerySchema = z.object({ company: z.string().optional(), limit, offset });
+export const LogListQuerySchema = z.object({
+  company: z.string().optional(),
+  /** First and last day, both included, in this PC's time. */
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
+  operation: OperationSchema.optional(),
+  outcome: LogEntrySchema.shape.outcome.optional(),
+  limit,
+  offset,
+});
 export type LogListQuery = z.infer<typeof LogListQuerySchema>;
 
 export const LogListResponseSchema = z.object({
@@ -130,9 +156,9 @@ export type LogListResponse = z.infer<typeof LogListResponseSchema>;
 
 /** Delete chosen entries, everything older than a time, or everything. Exactly one. */
 export const LogDeleteRequestSchema = z.union([
-  z.strictObject({ ids: z.array(z.string()).min(1) }),
-  z.strictObject({ before: z.iso.datetime() }),
-  z.strictObject({ all: z.literal(true) }),
+  z.strictObject({ ids: z.array(z.string()).min(1), pin: pin.optional() }),
+  z.strictObject({ before: z.iso.datetime(), pin: pin.optional() }),
+  z.strictObject({ all: z.literal(true), pin: pin.optional() }),
 ]);
 export type LogDeleteRequest = z.infer<typeof LogDeleteRequestSchema>;
 
@@ -185,3 +211,22 @@ export type NoteUpdateRequest = z.infer<typeof NoteUpdateRequestSchema>;
 
 export const NoteDeleteResponseSchema = z.object({ deleted: z.literal(true) });
 export type NoteDeleteResponse = z.infer<typeof NoteDeleteResponseSchema>;
+
+/** For the pickers while editing an entry. An empty `query` lists from the start of the alphabet. */
+export const MasterSearchQuerySchema = z.object({
+  company: z.string().min(1).max(200),
+  query: z.string().max(200).default(""),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type MasterSearchQuery = z.infer<typeof MasterSearchQuerySchema>;
+
+/** Best matches first. */
+export const LedgerListResponseSchema = z.object({
+  ledgers: z.array(z.object({ name: z.string(), group: z.string() })),
+});
+export type LedgerListResponse = z.infer<typeof LedgerListResponseSchema>;
+
+export const GroupListResponseSchema = z.object({
+  groups: z.array(z.object({ name: z.string(), parent: z.string() })),
+});
+export type GroupListResponse = z.infer<typeof GroupListResponseSchema>;

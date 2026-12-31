@@ -52,6 +52,11 @@ export const TallyResultSchema = z.object({
   /** Tally's identifier of the entry, when known. */
   tallyId: z.string().optional(),
   voucherNumber: z.string().optional(),
+  /**
+   * On an `unknown` draft: Tally has since been looked at and the change is not there, so nothing
+   * was saved. Absent while that is still not known.
+   */
+  notInTally: z.boolean().optional(),
 });
 export type TallyResult = z.infer<typeof TallyResultSchema>;
 
