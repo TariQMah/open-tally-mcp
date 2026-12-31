@@ -62,8 +62,22 @@ const CHANGED_SINCE =
   "The entry was changed in Tally after this draft was made. Nothing was posted. " +
   "Look at the entry and ask for the change again.";
 
+/**
+ * Tally goes on computing after a client gives up, so after one of these nothing more is asked of
+ * it straight away: another request would only queue behind the first.
+ */
+const STILL_WORKING: readonly string[] = ["timeout", "busy", "incomplete"];
+const stillWorking = (failure: unknown): boolean =>
+  failure instanceof TallyError && STILL_WORKING.includes(failure.code);
+
+/** Automatic look-ups pause this long after one took too long, doubling up to the maximum. */
+const QUIET_MS = 5 * 60_000;
+const MAX_QUIET_MS = 60 * 60_000;
+
 export class Changes implements ChangeService {
   #tail: Promise<unknown> = Promise.resolve();
+  #quietUntil = 0;
+  #quietFor = QUIET_MS;
 
   constructor(private readonly deps: ChangeDependencies) {}
 
@@ -134,7 +148,14 @@ export class Changes implements ChangeService {
   async #settleRepeat(request: ChangeRequest): Promise<ChangeOutcome | null> {
     for (const stored of this.deps.drafts.withStatus("unknown")) {
       if (!sameRequest(stored.draft, request)) continue;
-      const settled = await this.#settle(stored);
+      let settled: Finding;
+      try {
+        settled = await this.#settle(stored);
+      } catch (failure) {
+        if (!(failure instanceof TallyError)) throw failure;
+        // Not "refused": the first attempt may well be in Tally.
+        return { status: "unknown", draft: stored.draft, message: UNKNOWN };
+      }
       const { draft } = this.deps.drafts.require(stored.draft.id);
       if (settled.state === "applied") {
         return {
@@ -254,6 +275,8 @@ export class Changes implements ChangeService {
       return { status: "failed", draft, message: note };
     }
     const unknown = this.#finish(id, "posting", "unknown", result(false, UNKNOWN));
+    // Looked up later, once Tally answers again.
+    if (stillWorking(failure)) return { status: "unknown", draft: unknown, message: UNKNOWN };
     try {
       const finding = await this.#settle(this.deps.drafts.require(id));
       const { draft } = this.deps.drafts.require(id);
@@ -439,15 +462,30 @@ export class Changes implements ChangeService {
     }
   }
 
-  /** Looks up every unknown draft, or one. Leaves them as they are while Tally cannot be asked. */
+  /**
+   * Looks up every unknown draft, or one, without anyone asking. Each look-up starts with a small
+   * status request, so nothing larger is sent while Tally is not answering.
+   */
   resolveUnknown(id?: string): Promise<void> {
     return this.#queue(async () => {
       for (const stored of this.deps.drafts.withStatus("unknown")) {
         if (id !== undefined && stored.draft.id !== id) continue;
+        if (Date.now() < this.#quietUntil) return;
         try {
-          await this.#settle(stored);
+          await this.deps.tally().client.status();
         } catch (failure) {
           if (!(failure instanceof TallyError)) throw failure;
+          return;
+        }
+        try {
+          await this.#settle(stored);
+          this.#quietFor = QUIET_MS;
+        } catch (failure) {
+          if (!(failure instanceof TallyError)) throw failure;
+          if (stillWorking(failure)) {
+            this.#quietUntil = Date.now() + this.#quietFor;
+            this.#quietFor = Math.min(this.#quietFor * 2, MAX_QUIET_MS);
+          }
           return;
         }
       }

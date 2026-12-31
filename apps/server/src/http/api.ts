@@ -123,7 +123,11 @@ export function createApi(core: Core): Hono {
   api.get("/drafts", (c) => c.json(drafts.list(parse(DraftListQuerySchema, c.req.query()))));
   api.get("/drafts/:id", async (c) => {
     const id = c.req.param("id");
-    if (draftOr404(id).status === "unknown") await changes.resolveUnknown(id);
+    if (draftOr404(id).status === "unknown") {
+      // The page is not held up by a slow Tally; the look-up carries on.
+      const lookUp = changes.resolveUnknown(id).catch(() => undefined);
+      await Promise.race([lookUp, Bun.sleep(5000)]);
+    }
     return c.json({ draft: draftOr404(id) });
   });
   api.put("/drafts/:id", async (c) => {

@@ -50,9 +50,11 @@ async function findVoucher(client: TallyClient, stored: StoredDraft): Promise<Fi
     };
   }
 
+  // Always with a date, which keeps the search small. An alter that arrived is at its new date.
+  const date = after?.date ?? entryDate;
   const found = await client.getVoucher(draft.company, {
     tallyId: draft.targetId ?? "",
-    ...(entryDate === null ? {} : { date: entryDate }),
+    ...(date === null ? {} : { date }),
   });
   if (draft.operation === "delete") {
     if (!found) return { state: "applied", message: "Deleted from Tally." };

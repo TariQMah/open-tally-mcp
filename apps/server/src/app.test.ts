@@ -221,6 +221,18 @@ test("with a PIN, approval, Direct Write and a new Tally address need it", async
   expect(approve.status).toBe(403);
 });
 
+test("a Direct Write override stored earlier needs the PIN to take effect", async () => {
+  const cookie = await signIn();
+  const put = (body: unknown) => call("/api/settings", { method: "PUT", cookie, body });
+  // Stored while per-company modes are off, so nothing changes yet.
+  expect((await put({ companyModes: { A: "direct" } })).status).toBe(200);
+  await h.core.auth.changePin({ newPin: "1234" });
+  expect((await put({ perCompanyModesEnabled: true })).status).toBe(403);
+  expect((await put({ companyModes: { A: "direct", B: "read_only" } })).status).toBe(200);
+  expect((await put({ perCompanyModesEnabled: true, pin: "1234" })).status).toBe(200);
+  expect((await put({ companyModes: { A: "direct", B: "direct" } })).status).toBe(403);
+});
+
 test("wrong PINs lock, even when sent all at once", async () => {
   await h.core.auth.changePin({ newPin: "1234" });
   const guesses = await Promise.allSettled(

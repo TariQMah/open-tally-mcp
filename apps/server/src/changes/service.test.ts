@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import type { Draft, Ledger } from "@otm/shared";
+import { TallyError } from "@otm/tally";
 
 import { harness, imports, voucher, type Harness } from "../testing.ts";
 import { ChangeError } from "./service.ts";
@@ -221,6 +222,16 @@ describe("modes and scope", () => {
     expect(h.fake.vouchers).toEqual([entry]);
   });
 
+  test('asking again while Tally is closed says "unknown", not "refused"', async () => {
+    const draft = await pending();
+    direct();
+    h.core.drafts.move(draft.id, "draft", "approved");
+    h.core.drafts.move(draft.id, "approved", "posting");
+    h.core.changes.recover();
+    h.fake.companyOpen = false;
+    expect((await submit(create())).status).toBe("unknown");
+  });
+
   test("an entry with details that would be lost is refused", async () => {
     const entry = handmade();
     entry.extra =
@@ -262,13 +273,44 @@ describe("lost replies", () => {
 
   const loseReply = (): void => void h.fake.faults.push({ on: "import", delayMs: 300 });
 
-  test("a create whose reply was lost is found and not sent again", async () => {
+  test("a create whose reply was garbled is looked up at once and not sent again", async () => {
     direct();
-    loseReply();
+    h.fake.faults.push({ on: "import", reply: "" });
     const outcome = await submit(create());
     expect(outcome.status).toBe("posted");
     expect(h.fake.vouchers).toHaveLength(1);
     expect(imports(h.fake)).toBe(1);
+  });
+
+  test("after a timeout Tally is left alone, then asked, and nothing is sent again", async () => {
+    direct();
+    loseReply();
+    const outcome = await submit(create());
+    expect(outcome.status).toBe("unknown");
+    // Nothing followed the write that timed out.
+    expect(h.fake.requests.at(-1)).toContain("<TALLYREQUEST>Import</TALLYREQUEST>");
+
+    // The fake finishes its late reply.
+    await Bun.sleep(200);
+    await h.core.changes.resolveUnknown();
+    expect(h.core.changes.getDraft(draftOf(outcome).id)?.status).toBe("posted");
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  test("a look-up that takes too long pauses the automatic ones", async () => {
+    direct();
+    loseReply();
+    await submit(create());
+    await Bun.sleep(200);
+    const { client } = h.core.tally();
+    let lookUps = 0;
+    client.getVoucher = () => {
+      lookUps++;
+      return Promise.reject(new TallyError("timeout", "Tally did not answer in time."));
+    };
+    await h.core.changes.resolveUnknown();
+    await h.core.changes.resolveUnknown();
+    expect(lookUps).toBe(1);
   });
 
   /** The reply is lost and Tally cannot be looked at either. */
