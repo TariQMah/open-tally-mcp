@@ -64,7 +64,7 @@ if (!dryRun && (values.from || values.previous)) {
   fail("--from and --previous are for --dry-run only.");
 }
 
-const commit = read(["git", "rev-parse", "HEAD"]);
+const commit = values.from ? "" : read(["git", "rev-parse", "HEAD"]);
 if (!dryRun) {
   if (read(["git", "status", "--porcelain"]) !== "") fail("there are uncommitted changes.");
   await run(["git", "fetch", "origin", "main"]);

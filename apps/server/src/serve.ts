@@ -92,6 +92,8 @@ async function start(
   const link = (): string => `http://127.0.0.1:${wanted}/#code=${core.auth.createCode()}`;
   const openPage = (): void => {
     const url = link();
+    // Install tests read the link from the app's own log, as they must not open a browser.
+    if (BUILD.quiet) note(`Sign in: ${url}`);
     if (headless()) console.log(`Sign in: ${url}`);
     else openBrowser(url);
   };
