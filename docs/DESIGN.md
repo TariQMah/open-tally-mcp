@@ -186,6 +186,9 @@ Checked on 1 January 2027:
   against 134 MB, 46 MB compressed against 77 MB, with a 41 KB patch for a small change (zstd, unsigned).
 - Drizzle `1.0.0-rc.6` (20 November 2026) can take migrations from memory for `bun:sqlite`, which suits a single EXE.
   Seen in its code; still to be tested in the normal and AOT builds.
+- Zod's compile feature, measured on our own checks in an AOT EXE: 1.6 to 2.7 times faster for drafts and vouchers,
+  which is 1 to 3 microseconds each, against about 60 milliseconds for a Tally request. Not used: it generates code
+  while running. Reconsider only if a measurement shows validation is slow.
 - Tally listens on all network addresses, so other computers on the network may reach it. Setup should warn about this.
 
 Still to prove, in this order:
