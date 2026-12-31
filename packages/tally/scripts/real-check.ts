@@ -399,6 +399,15 @@ async function reads(c: string): Promise<void> {
     console.log(
       `      ${kind}: ${o.bills.length} bills, ${o.unbilled.length} parties with unbilled amounts`,
     );
+    const name = kind === "payable" ? "Bills Payable" : "Bills Receivable";
+    const own = await client.transport.send(reportRequest(name, { company: c, ...period }));
+    const amounts = [...own.matchAll(/<BILLCL>([^<]*)<\/BILLCL>/g)].map((m) => signedPaise(m[1]!));
+    const ours = o.bills.map((b) => (b.side === "debit" ? -b.amountPaise : b.amountPaise));
+    const sum = (values: number[]): number => values.reduce((total, v) => total + v, 0);
+    check(
+      `${kind} bills agree with Tally's own report`,
+      amounts.length === ours.length && sum(amounts) === sum(ours),
+    );
   }
 }
 
