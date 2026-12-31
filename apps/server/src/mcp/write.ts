@@ -82,6 +82,44 @@ const messages = (call: Call, list: readonly ValidationMessage[], level: string)
     .filter((m) => m.level === level)
     .map((m) => `- ${call.shown.hide ? redactMessage(m.message) : m.message}`);
 
+/**
+ * What is true in Tally, by operation. "Not in Tally" would be wrong for a change or a deletion:
+ * the entry itself is there.
+ */
+function wording({ operation, target }: Pick<Draft, "operation" | "target">) {
+  const what = target === "voucher" ? "entry" : "ledger";
+  return {
+    create: {
+      pending: `The ${what} is NOT in Tally yet.`,
+      notDone: `The ${what} was not added to Tally.`,
+      done: `The ${what} is ADDED to Tally.`,
+      unknown: `whether the ${what} was added to Tally`,
+    },
+    alter: {
+      pending: `The ${what} is NOT CHANGED yet.`,
+      notDone: `The ${what} in Tally was not changed.`,
+      done: `The ${what} is CHANGED in Tally.`,
+      unknown: `whether the ${what} was changed in Tally`,
+    },
+    delete: {
+      pending: `The ${what} is NOT DELETED yet.`,
+      notDone: `The ${what} was not deleted; it is still in Tally.`,
+      done: `The ${what} is DELETED from Tally.`,
+      unknown: `whether the ${what} was deleted from Tally`,
+    },
+  }[operation];
+}
+
+/** For a change whose reply was lost. It is never for the AI to send again. */
+function unsure(draft: Draft): string {
+  const words = wording(draft);
+  return draft.tallyResult?.notInTally === true
+    ? `Tally was searched and the change is not there. ${words.notDone} The user can finish it ` +
+        "on the web page. Do NOT send it again."
+    : `UNKNOWN ${words.unknown}. Do NOT send it again. Check with search_vouchers or ` +
+        "find_master, and tell the user.";
+}
+
 /** What the AI is told after asking for a change. It must never read as done when it is not. */
 async function submit(call: Call, request: ChangeRequest, summary: string[]): Promise<string> {
   const outcome: ChangeOutcome = await call.ctx.changes.submit(request, call.origin);
@@ -99,7 +137,7 @@ async function submit(call: Call, request: ChangeRequest, summary: string[]): Pr
   if (outcome.status === "draft") {
     call.links.set(outcome.draft.id, outcome.url);
     return [
-      "DRAFT SAVED. NOTHING IS IN TALLY YET.",
+      `DRAFT SAVED. ${wording(outcome.draft).pending}`,
       `The user must approve it at: ${outcome.url}`,
       `Draft id: ${outcome.draft.id} (check later with get_draft).`,
       "Tell the user it is waiting for their approval. Do not send this change again.",
@@ -109,7 +147,7 @@ async function submit(call: Call, request: ChangeRequest, summary: string[]): Pr
   if (outcome.status === "posted") {
     const { voucherNumber, message } = outcome.result;
     return [
-      `POSTED to Tally. ${call.shown.clean(message)}`,
+      `POSTED. ${wording(outcome.draft).done} ${call.shown.clean(message)}`,
       voucherNumber ? `Voucher number: ${call.shown.clean(voucherNumber)}` : "",
       `Record id: ${outcome.draft.id}`,
       ...tail,
@@ -120,9 +158,8 @@ async function submit(call: Call, request: ChangeRequest, summary: string[]): Pr
   const reason = call.shown.hide ? redactMessage(outcome.message) : outcome.message;
   throw new ToolError(
     outcome.status === "failed"
-      ? `NOT POSTED. ${reason} (draft id ${outcome.draft.id})`
-      : `UNKNOWN whether this reached Tally. ${reason} Do NOT send it again. Check with ` +
-          `search_vouchers or find_master, and tell the user. (draft id ${outcome.draft.id})`,
+      ? `FAILED. ${wording(outcome.draft).notDone} ${reason} (draft id ${outcome.draft.id})`
+      : `${unsure(outcome.draft)} ${reason} (draft id ${outcome.draft.id})`,
   );
 }
 
@@ -664,15 +701,25 @@ const deleteEntry: Tool = {
   },
 };
 
-const STATUS: Record<Draft["status"], string> = {
-  draft: "WAITING for the user to approve it. NOT in Tally.",
-  approved: "Approved, not yet posted. NOT in Tally yet.",
-  posting: "Being posted now. Check again shortly.",
-  posted: "POSTED to Tally.",
-  rejected: "REJECTED by the user. NOT in Tally.",
-  failed: "FAILED. NOT in Tally.",
-  unknown: "UNKNOWN whether it reached Tally. Do not send it again; tell the user.",
-};
+function status(draft: Draft): string {
+  const words = wording(draft);
+  switch (draft.status) {
+    case "draft":
+      return `WAITING for the user to approve it. ${words.pending}`;
+    case "approved":
+      return `Approved, not yet sent. ${words.pending}`;
+    case "posting":
+      return "Being sent to Tally now. Check again shortly.";
+    case "posted":
+      return `POSTED. ${words.done}`;
+    case "rejected":
+      return `REJECTED by the user. ${words.notDone}`;
+    case "failed":
+      return `FAILED. ${words.notDone}`;
+    case "unknown":
+      return unsure(draft);
+  }
+}
 
 const getDraft: Tool = {
   name: "get_draft",
@@ -695,7 +742,7 @@ const getDraft: Tool = {
     const entry = draft.after ?? draft.before;
     return [
       `Draft ${draft.id} (${draft.operation} ${draft.target}, ${call.shown.text(draft.company)}): ` +
-        STATUS[draft.status],
+        status(draft),
       link ? `Approve at: ${link}` : "",
       note ? `Tally: ${clean(call.shown.clean(note))}` : "",
       ...problems.map((p) => `- ${clean(p)}`),

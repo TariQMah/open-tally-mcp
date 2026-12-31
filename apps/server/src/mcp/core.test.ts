@@ -63,7 +63,7 @@ test("a draft reaches Tally only when approved; then edit, ledger and delete", a
   expect(saved).toStartWith("DRAFT SAVED");
   expect(saved).toContain("http://127.0.0.1:47800/approvals");
   expect(fake.vouchers).toHaveLength(2);
-  expect(await approve(saved)).toContain("POSTED to Tally");
+  expect(await approve(saved)).toContain("POSTED. The entry is ADDED");
   expect(fake.vouchers).toHaveLength(3);
 
   const id = await entry("वेतन खाता");
@@ -97,7 +97,7 @@ test("direct mode posts at once, and a suggested note waits for the user", async
     credit_ledger: "HDFC Bank A/c",
     amount: 500,
   });
-  expect(posted).toStartWith("POSTED to Tally.");
+  expect(posted).toStartWith("POSTED. The entry is ADDED to Tally.");
 
   await call("suggest_company_note", { note: "Tea goes to Office Tea." });
   expect(await call("tally_status", {})).not.toContain("Tea goes to");

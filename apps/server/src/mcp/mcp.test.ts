@@ -383,7 +383,7 @@ describe("saving", () => {
       amount: "₹1,500",
       narration: "Rent",
     });
-    expect(text).toStartWith("DRAFT SAVED. NOTHING IS IN TALLY YET.");
+    expect(text).toStartWith("DRAFT SAVED. The entry is NOT in Tally yet.");
     expect(text).toContain("http://127.0.0.1:47800/approvals/draft-1");
     expect(t.submitted[0]!.request).toEqual({
       target: "voucher",
@@ -508,7 +508,9 @@ describe("saving", () => {
 
   test("delete, and each outcome is worded truthfully", async () => {
     const id = await rentId();
-    await ok("delete_entry", { id });
+    expect(await ok("delete_entry", { id })).toStartWith(
+      "DRAFT SAVED. The entry is NOT DELETED yet.",
+    );
     expect(t.submitted[0]!.request).toMatchObject({
       target: "voucher",
       operation: "delete",
@@ -516,14 +518,26 @@ describe("saving", () => {
     });
     const draft = makeDraft(t.submitted[0]!.request, "d9");
     t.outcome = { status: "posted", draft, result: { ok: true, message: "Deleted from Tally." } };
-    expect(await ok("delete_entry", { id })).toStartWith("POSTED to Tally.");
+    expect(await ok("delete_entry", { id })).toStartWith(
+      "POSTED. The entry is DELETED from Tally.",
+    );
     t.outcome = { status: "unknown", draft, message: "Tally stopped answering." };
     expect(await fails("delete_entry", { id })).toContain("Do NOT send it again");
     t.outcome = { status: "failed", draft, message: "Tally refused." };
-    expect(await fails("delete_entry", { id })).toStartWith("NOT POSTED.");
+    expect(await fails("delete_entry", { id })).toStartWith("FAILED. The entry was not deleted");
     t.outcome = { status: "refused", messages: [{ level: "error", message: "Outside the year." }] };
     expect(await fails("delete_entry", { id })).toContain("Outside the year.");
     expect(await fails("get_draft", { id: "nope" })).toContain("no draft");
+
+    t.drafts.set("lost", { ...draft, id: "lost", status: "unknown" });
+    expect(await ok("get_draft", { id: "lost" })).toContain(
+      "UNKNOWN whether the entry was deleted",
+    );
+    const tallyResult = { ok: false, message: "No reply.", notInTally: true };
+    t.drafts.set("lost", { ...draft, id: "lost", status: "unknown", tallyResult });
+    const searched = await ok("get_draft", { id: "lost" });
+    expect(searched).toContain("Tally was searched and the change is not there.");
+    expect(searched).toContain("finish it on the web page. Do NOT send it again.");
   });
 
   test("a note is only suggested", async () => {
