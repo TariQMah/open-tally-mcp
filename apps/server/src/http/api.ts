@@ -14,6 +14,7 @@ import {
   resolveMode,
   SessionRequestSchema,
   SettingsUpdateSchema,
+  UpdatePreferencesSchema,
   type CompaniesResponse,
   type Draft,
   type GroupListResponse,
@@ -29,6 +30,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { SESSION_SECONDS } from "../auth.ts";
 import type { Core } from "../core.ts";
 import { backupFiles, removeFiles } from "../db/backups.ts";
+import { UpdateBlocked, type Updater } from "../update/updater.ts";
 import { VERSION } from "../version.ts";
 import { EducationCheck } from "./education.ts";
 import { parse, parseBody, RequestError } from "./errors.ts";
@@ -37,7 +39,7 @@ import { needsPin } from "./weakens.ts";
 
 const COOKIE = "otm_session";
 
-export function createApi(core: Core): Hono {
+export function createApi(core: Core, updates?: Updater): Hono {
   const { auth, changes, drafts, log, notes, settings } = core;
   const api = new Hono();
   const tallyClient = () => core.tally().client;
@@ -75,6 +77,8 @@ export function createApi(core: Core): Hono {
     if (c.req.method !== "GET" && c.req.header("origin") === undefined) {
       return c.json({ error: { message: "Requests from other web pages are not allowed." } }, 403);
     }
+    // Someone is at work in the page: an update waits.
+    if (c.req.method !== "GET" && !c.req.path.includes("/update")) updates?.editing();
     return next();
   });
 
@@ -217,7 +221,41 @@ export function createApi(core: Core): Hono {
   // The Connect buttons come later.
   api.get("/connect", (c) => c.json({ clients: [] }));
 
+  if (updates) addUpdateRoutes(api, updates);
+
   api.all("*", (c) => c.json({ error: { message: "Not found." } }, 404));
 
   return api;
+}
+
+function addUpdateRoutes(api: Hono, updates: Updater): void {
+  api.get("/update", (c) => c.json(updates.status()));
+  api.post("/update/editing", (c) => {
+    updates.editing();
+    return c.json(updates.status());
+  });
+  api.post("/update/check", (c) => {
+    // A download can take minutes; the page asks again for the result.
+    void updates.check(true);
+    return c.json(updates.status());
+  });
+  api.put("/update", async (c) => {
+    const change = await parseBody(c, UpdatePreferencesSchema);
+    try {
+      await updates.setPreferences(change);
+    } catch (failure) {
+      if (!(failure instanceof UpdateBlocked)) throw failure;
+      return c.json({ error: { message: failure.message } }, 409);
+    }
+    return c.json(updates.status());
+  });
+  api.post("/update/now", async (c) => {
+    try {
+      await updates.updateNow();
+    } catch (failure) {
+      if (!(failure instanceof UpdateBlocked)) throw failure;
+      return c.json({ error: { message: failure.message } }, 409);
+    }
+    return c.json(updates.status());
+  });
 }

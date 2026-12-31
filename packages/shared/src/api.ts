@@ -39,6 +39,12 @@
  * PUT    /api/notes/:id           NoteUpdateRequest -> NoteResponse
  * POST   /api/notes/:id/accept    -> NoteResponse (a suggestion from an AI)
  * DELETE /api/notes/:id           NoteDeleteResponse (also rejects a suggestion)
+ * GET    /api/update              UpdateStatus
+ * PUT    /api/update              UpdatePreferences -> UpdateStatus
+ * POST   /api/update/check        -> UpdateStatus (looks, and downloads with automatic updates on)
+ * POST   /api/update/now          -> UpdateStatus (downloads if needed, installs, restarts)
+ * POST   /api/update/editing      -> UpdateStatus (send every minute while a form has unsaved
+ *                                 changes, so that an update does not restart the program then)
  */
 import { z } from "zod";
 
@@ -234,3 +240,40 @@ export const GroupListResponseSchema = z.object({
   groups: z.array(z.object({ name: z.string(), parent: z.string() })),
 });
 export type GroupListResponse = z.infer<typeof GroupListResponseSchema>;
+
+export const UpdateStateSchema = z.enum([
+  "not_checked",
+  "checking",
+  "up_to_date",
+  /** Automatic updates are off and there is a newer version. */
+  "available",
+  "downloading",
+  /** Downloaded and checked. Installed when nothing is being posted or edited. */
+  "ready",
+  /** The program is about to stop and start again. */
+  "installing",
+  "failed",
+]);
+export type UpdateState = z.infer<typeof UpdateStateSchema>;
+
+export const UpdateStatusSchema = z.object({
+  /** `false` from source or for a copy that was not installed. */
+  supported: z.boolean(),
+  state: UpdateStateSchema,
+  currentVersion: z.string(),
+  newVersion: z.string().nullable(),
+  /** Of the new version when there is one, else of this one. */
+  releaseNotesUrl: z.string(),
+  /** Plain English, ready to show. */
+  message: z.string(),
+  checkedAt: z.iso.datetime().nullable(),
+  autoUpdate: z.boolean(),
+  startAtLogin: z.boolean(),
+});
+export type UpdateStatus = z.infer<typeof UpdateStatusSchema>;
+
+export const UpdatePreferencesSchema = z.strictObject({
+  autoUpdate: z.boolean().optional(),
+  startAtLogin: z.boolean().optional(),
+});
+export type UpdatePreferences = z.infer<typeof UpdatePreferencesSchema>;

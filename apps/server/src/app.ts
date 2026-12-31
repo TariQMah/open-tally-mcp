@@ -5,6 +5,7 @@ import type { Core } from "./core.ts";
 import { createApi } from "./http/api.ts";
 import { errorResponse } from "./http/errors.ts";
 import { limitBody, safeHeaders, sameSiteOnly, type Allowed } from "./http/security.ts";
+import type { Updater } from "./update/updater.ts";
 import { serveWebFile, type WebFiles } from "./web.ts";
 
 export interface AppOptions extends Allowed {
@@ -15,6 +16,8 @@ export interface AppOptions extends Allowed {
   /** Lets a second start of the program ask this one to open the page. */
   control: { token: string; openPage(): void };
   note?(message: string): void;
+  /** Updates and starting at sign-in. */
+  updates?: Updater;
 }
 
 const bearer = (header: string | undefined): string =>
@@ -44,7 +47,7 @@ export function createApp(options: AppOptions): Hono {
   if (mcp) app.route("/mcp", mcp);
   app.all("/mcp/*", (c) => c.json({ error: { message: "Not found." } }, 404));
 
-  app.route("/api", createApi(core));
+  app.route("/api", createApi(core, options.updates));
   app.get("*", (c) => serveWebFile(webFiles, c.req.path) ?? c.text("Not found.", 404));
 
   return app;

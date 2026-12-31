@@ -127,3 +127,11 @@ test("the program answers MCP through the bridge", async () => {
     result: { serverInfo: { name: "open-tally-mcp" } },
   });
 }, 30_000);
+
+// Velopack waits for these, so they must end without starting the program.
+test("a Velopack hook exits at once, silently and without opening anything", async () => {
+  const hook = launch("--veloapp-obsolete", "1.0.0");
+  expect(await hook.exited).toBe(0);
+  expect(await new Response(hook.stdout).text()).toBe("");
+  expect(await Bun.file(join(dir, "data.sqlite")).exists()).toBe(false);
+}, 30_000);

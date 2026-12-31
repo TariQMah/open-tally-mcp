@@ -13,10 +13,15 @@ import { openBrowser, showMessage } from "./desktop.ts";
 import { MAX_BODY_BYTES } from "./http/security.ts";
 import { logFile } from "./logfile.ts";
 import { dataDir } from "./paths.ts";
+import { refreshBridge } from "./update/bridge-copy.ts";
+import { BUILD } from "./update/build.ts";
+import { velopackEngine } from "./update/engine.ts";
+import { findInstall } from "./update/locations.ts";
+import { setStartAtLogin } from "./update/startup.ts";
+import { Updater } from "./update/updater.ts";
 import { VERSION } from "./version.ts";
 import { embeddedWebFiles, loadWebFiles } from "./web.ts";
 
-const DEFAULT_PORT = 47800;
 const DAY = 24 * 60 * 60 * 1000;
 const UNKNOWN_CHECK_MS = 60_000;
 /** How long a second start waits for the first to be ready. */
@@ -30,7 +35,7 @@ export interface ServeOptions {
 class StartError extends Error {}
 
 function port(): number {
-  const value = Number(process.env.OTM_PORT ?? DEFAULT_PORT);
+  const value = Number(process.env.OTM_PORT ?? BUILD.port);
   if (!Number.isInteger(value) || value < 1 || value > 65535) {
     throw new StartError("OTM_PORT must be a port number.");
   }
@@ -38,7 +43,11 @@ function port(): number {
 }
 
 /** For development and tests: print the sign-in link and do not touch the desktop. */
-const headless = (): boolean => Boolean(process.env.OTM_NO_BROWSER);
+const headless = (): boolean => BUILD.quiet || Boolean(process.env.OTM_NO_BROWSER);
+/** How often to see whether a downloaded update can be installed. */
+const INSTALL_CHECK_MS = 15_000;
+/** The first look for updates, once everything else has started. */
+const FIRST_UPDATE_CHECK_MS = 10_000;
 
 export async function serve(options: ServeOptions): Promise<void> {
   const dir = dataDir();
@@ -92,8 +101,25 @@ async function start(
     ? embeddedWebFiles(Bun.embeddedFiles)
     : loadWebFiles(join(import.meta.dir, "../../web/dist"));
   const devOrigin = Bun.isStandaloneExecutable ? undefined : process.env.OTM_DEV_ORIGIN;
+  const install = findInstall();
+  const updates = new Updater({
+    engine: install ? velopackEngine(install, dir, VERSION) : null,
+    version: VERSION,
+    dataDir: dir,
+    // The queue of changes is idle when this wins the race.
+    posting: async () =>
+      !(await Promise.race([
+        core.changes.idle().then(() => true),
+        Bun.sleep(100).then(() => false),
+      ])),
+    // Later, so that the reply to "Update now" leaves first.
+    stop: () => setTimeout(() => void stop(), 500),
+    startAtLogin: (on) => (install ? setStartAtLogin(on, install.exe) : Promise.resolve(false)),
+    note,
+  });
   const app = createApp({
     core,
+    updates,
     webFiles,
     port: () => wanted,
     control: { token: controlToken, openPage },
@@ -118,31 +144,45 @@ async function start(
   // From source (development), the link is printed even without a browser.
   else if (!Bun.isStandaloneExecutable) console.log(`Sign in: ${link()}`);
 
-  const inBackground = (work: () => Promise<void> | void): void => {
+  function inBackground(work: () => Promise<void> | void): void {
     Promise.resolve()
       .then(work)
       .catch((failure: unknown) => {
         note(`Background work failed: ${failure instanceof Error ? failure.name : "error"}.`);
       });
-  };
+  }
   const lookUp = () => inBackground(() => core.changes.resolveUnknown());
   lookUp();
   setInterval(lookUp, UNKNOWN_CHECK_MS);
   setInterval(() => inBackground(() => core.cleanUp()), DAY);
 
+  if (install) {
+    inBackground(() => updates.recover());
+    // Also done by Velopack's hooks; this repairs a copy that was in use or deleted then.
+    inBackground(() => refreshBridge(dir, install.exe));
+    const look = () => inBackground(() => updates.check());
+    setTimeout(look, FIRST_UPDATE_CHECK_MS);
+    setInterval(look, DAY);
+    setInterval(() => inBackground(() => updates.installWhenSafe()), INSTALL_CHECK_MS);
+  }
+
   let stopping = false;
-  const stop = async (): Promise<void> => {
+  const held = server;
+  async function stop(): Promise<void> {
     if (stopping) return;
     stopping = true;
     note("Stopping.");
-    void server.stop();
-    // A post that is cut off here is looked up in Tally at the next start.
+    void held.stop();
+    // Requests already here get their replies. A post cut off after all this is looked up in
+    // Tally at the next start. A stream an AI app keeps open would never end, hence the limit.
+    const deadline = Date.now() + 10_000;
+    while (held.pendingRequests > 0 && Date.now() < deadline) await Bun.sleep(100);
     await Promise.race([core.changes.idle(), Bun.sleep(20_000)]);
-    await server.stop(true);
+    await held.stop(true);
     removeConnection(process.pid, dir);
     core.db.close();
     process.exit(0);
-  };
+  }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"] as const) {
     process.on(signal, () => void stop());
   }

@@ -6,11 +6,21 @@ import { parseArgs } from "./args.ts";
 import { createMcpRoutes } from "./mcp/index.ts";
 import { runBridge } from "./mcp/bridge.ts";
 import { serve } from "./serve.ts";
+import { isHook, runHook } from "./update/hooks.ts";
+import { bridgeStart } from "./update/start.ts";
 
-const command = parseArgs(process.argv.slice(2));
+const args = process.argv.slice(2);
+
+// Before anything else: during install, update and uninstall Velopack waits for this to exit.
+if (isHook(args)) {
+  await runHook(args[0] ?? "");
+  process.exit(0);
+}
+
+const command = parseArgs(args);
 
 if (command.name === "mcp") {
-  await runBridge();
+  await runBridge(bridgeStart());
   process.exit(0);
 } else if (command.name === "serve") {
   await serve({ background: command.background, mcpRoutes: createMcpRoutes });
