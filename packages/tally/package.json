@@ -1,0 +1,17 @@
+{
+  "name": "@otm/tally",
+  "version": "0.0.1",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fake": "./src/fake.ts"
+  },
+  "scripts": {
+    "real-check": "bun scripts/real-check.ts"
+  },
+  "dependencies": {
+    "@otm/shared": "workspace:*"
+  }
+}
