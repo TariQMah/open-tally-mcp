@@ -61,6 +61,9 @@ Status:
   bills, and how many real entries can be edited.
 - MCP tools, bridge and skills: reviewed and complete for wave 2. Still to do later: accuracy tests with real small
   models, and a check that closing an AI app does not also close the background program.
+- Server core: reviewed. Being closed: a duplicate that appears between drafting and approval must be shown before
+  posting, and database backups must not outlive deleted log records.
+- Not yet tried together: the built EXE, an AI app and the real Tally. Do this before wave 3.
 - Web page: both rounds reviewed. The polish round (Lucide icons, design, keyboard, day-first dates) is in progress.
 
 ## Next
