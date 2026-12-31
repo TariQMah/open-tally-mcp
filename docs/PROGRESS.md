@@ -54,6 +54,12 @@ Review: run `bun fmt --check`, `bun lint`, `bun check`, `bun test`; read `docs/t
 | MCP | `apps/server/src/mcp`, `skills` | Item 2 below |
 | Web page | `apps/web` | Item 3 below |
 
+Status:
+- Freeze: caused by our request. Tally reads the whole requested period whatever the filter says, and carries on after
+  the client gives up. Details in `tally-notes.md`. Fix in progress.
+- Web page: first round reviewed. Pages, approval logic and screenshots are good. Second round in progress: ledger
+  picker, entries that need checking shown on Home, PIN for every change that weakens protection.
+
 ## Next
 
 **Wave 2** (after wave 1 is reviewed)
