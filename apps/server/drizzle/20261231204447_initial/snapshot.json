@@ -2,9 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "78df5d41-1222-4166-a122-f978d56574d6",
-  "prevIds": [
-    "00000000-0000-0000-0000-000000000000"
-  ],
+  "prevIds": ["00000000-0000-0000-0000-000000000000"],
   "ddl": [
     {
       "name": "drafts",
@@ -455,45 +453,35 @@
     {
       "table": "drafts",
       "name": "drafts_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "log",
       "name": "log_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "secrets",
       "name": "secrets_pk",
-      "columns": [
-        "name"
-      ],
+      "columns": ["name"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sessions",
       "name": "sessions_pk",
-      "columns": [
-        "hash"
-      ],
+      "columns": ["hash"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "settings",
       "name": "settings_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     }

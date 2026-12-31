@@ -1,0 +1,189 @@
+/** The web page's API. See `packages/shared/src/api.ts`. */
+import {
+  ApproveRequestSchema,
+  DraftEditRequestSchema,
+  DraftListQuerySchema,
+  LogDeleteRequestSchema,
+  LogListQuerySchema,
+  NoteCreateRequestSchema,
+  NoteListQuerySchema,
+  NoteUpdateRequestSchema,
+  PinRequestSchema,
+  RejectRequestSchema,
+  resolveMode,
+  SessionRequestSchema,
+  SettingsUpdateSchema,
+  type CompaniesResponse,
+  type Draft,
+  type Settings,
+  type StatusResponse,
+} from "@otm/shared";
+import { TallyError } from "@otm/tally";
+import { Hono } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
+
+import { SESSION_SECONDS } from "../auth.ts";
+import type { Core } from "../core.ts";
+import { VERSION } from "../version.ts";
+import { parse, parseBody, RequestError } from "./errors.ts";
+
+const COOKIE = "otm_session";
+
+/** Whether this change lets something be posted without approval that needed it before. */
+function turnsOnDirect(before: Settings, after: Settings): boolean {
+  if (after.mode === "direct" && before.mode !== "direct") return true;
+  const companies = [...Object.keys(before.companyModes), ...Object.keys(after.companyModes)];
+  return companies.some(
+    (c) => resolveMode(after, c) === "direct" && resolveMode(before, c) !== "direct",
+  );
+}
+
+export function createApi(core: Core): Hono {
+  const { auth, changes, drafts, log, notes, settings } = core;
+  const api = new Hono();
+
+  api.get("/health", (c) => c.json({ ok: true, version: VERSION }));
+
+  api.get("/session", (c) => c.json({ signedIn: auth.isSignedIn(getCookie(c, COOKIE)) }));
+  api.post("/session", async (c) => {
+    const { code } = await parseBody(c, SessionRequestSchema);
+    const session = auth.signIn(code);
+    if (session === null) {
+      throw new RequestError(
+        401,
+        "This sign-in link was already used or has expired. Start Open Tally MCP again to open the page.",
+      );
+    }
+    setCookie(c, COOKIE, session, {
+      httpOnly: true,
+      sameSite: "Strict",
+      path: "/",
+      maxAge: SESSION_SECONDS,
+    });
+    return c.json({ signedIn: true });
+  });
+
+  // Everything below needs the cookie. The MCP token is not accepted here.
+  api.use("*", async (c, next) => {
+    if (!auth.isSignedIn(getCookie(c, COOKIE))) {
+      throw new RequestError(401, "Sign in first: start Open Tally MCP again to open the page.");
+    }
+    // Browsers name the page on every request that changes something; SameSite alone would
+    // trust other programs' pages on this PC.
+    if (c.req.method !== "GET" && c.req.header("origin") === undefined) {
+      return c.json({ error: { message: "Requests from other web pages are not allowed." } }, 403);
+    }
+    return next();
+  });
+
+  async function openCompanies(): Promise<{ names: string[]; message: string; ok: boolean }> {
+    try {
+      const { companies } = await core.tally().client.status();
+      const message =
+        companies.length > 0 ? "Connected to Tally." : "Tally is running. Open a company in it.";
+      return { names: companies.map((x) => x.name), message, ok: true };
+    } catch (failure) {
+      if (!(failure instanceof TallyError)) throw failure;
+      return { names: [], message: failure.message, ok: false };
+    }
+  }
+
+  api.get("/status", async (c) => {
+    const { names, message, ok } = await openCompanies();
+    const current = settings.get();
+    return c.json({
+      version: VERSION,
+      tally: { ...current.tally, connected: ok, message },
+      openCompanies: names,
+      mode: current.mode,
+      pendingDrafts: drafts.countPending(),
+    } satisfies StatusResponse);
+  });
+
+  api.get("/companies", async (c) => {
+    const { names } = await openCompanies();
+    const current = settings.get();
+    const all = new Set([...names, ...Object.keys(current.companyModes), ...notes.companies()]);
+    return c.json({
+      companies: [...all].toSorted().map((name) => ({
+        name,
+        open: names.includes(name),
+        effectiveMode: resolveMode(current, name),
+        overrideMode: current.companyModes[name] ?? null,
+      })),
+    } satisfies CompaniesResponse);
+  });
+
+  const draftOr404 = (id: string): Draft => {
+    const draft = changes.getDraft(id);
+    if (!draft) throw new RequestError(404, "That draft does not exist any more.");
+    return draft;
+  };
+
+  api.get("/drafts", (c) => c.json(drafts.list(parse(DraftListQuerySchema, c.req.query()))));
+  api.get("/drafts/:id", async (c) => {
+    const id = c.req.param("id");
+    if (draftOr404(id).status === "unknown") await changes.resolveUnknown(id);
+    return c.json({ draft: draftOr404(id) });
+  });
+  api.put("/drafts/:id", async (c) => {
+    const edit = await parseBody(c, DraftEditRequestSchema);
+    return c.json({ draft: await changes.edit(c.req.param("id"), edit) });
+  });
+  api.post("/drafts/:id/approve", async (c) => {
+    const { revision, pin } = await parseBody(c, ApproveRequestSchema);
+    await auth.requirePin(pin);
+    return c.json({ draft: await changes.approve(c.req.param("id"), revision) });
+  });
+  api.post("/drafts/:id/reject", async (c) => {
+    const { reason } = await parseBody(c, RejectRequestSchema);
+    return c.json({ draft: await changes.reject(c.req.param("id"), reason) });
+  });
+
+  api.get("/log", (c) => c.json(log.list(parse(LogListQuerySchema, c.req.query()))));
+  api.post("/log/delete", async (c) =>
+    c.json({ deleted: log.delete(await parseBody(c, LogDeleteRequestSchema)) }),
+  );
+
+  api.get("/settings", (c) => c.json(settings.get()));
+  api.put("/settings", async (c) => {
+    const { pin, ...change } = await parseBody(c, SettingsUpdateSchema);
+    const before = settings.get();
+    const after = { ...before, ...change } as Settings;
+    const addressChanged =
+      after.tally.host !== before.tally.host || after.tally.port !== before.tally.port;
+    if (addressChanged || turnsOnDirect(before, after)) await auth.requirePin(pin);
+    const saved = settings.update(change);
+    log.cleanUp(saved.logRetentionDays);
+    return c.json(saved);
+  });
+  api.put("/settings/pin", async (c) => {
+    await auth.changePin(await parseBody(c, PinRequestSchema));
+    return c.json(settings.get());
+  });
+
+  api.get("/notes", (c) => {
+    const { company } = parse(NoteListQuerySchema, c.req.query());
+    return c.json({ notes: notes.list(company) });
+  });
+  api.post("/notes", async (c) => {
+    const { company, text } = await parseBody(c, NoteCreateRequestSchema);
+    return c.json({ note: notes.add(company, text) });
+  });
+  api.put("/notes/:id", async (c) => {
+    const { text } = await parseBody(c, NoteUpdateRequestSchema);
+    return c.json({ note: notes.update(c.req.param("id"), text) });
+  });
+  api.post("/notes/:id/accept", (c) => c.json({ note: notes.accept(c.req.param("id")) }));
+  api.delete("/notes/:id", (c) => {
+    notes.remove(c.req.param("id"));
+    return c.json({ deleted: true });
+  });
+
+  // The Connect buttons come later.
+  api.get("/connect", (c) => c.json({ clients: [] }));
+
+  api.all("*", (c) => c.json({ error: { message: "Not found." } }, 404));
+
+  return api;
+}

@@ -45,6 +45,14 @@ export const SettingsUpdateSchema = z.strictObject({
   logRetentionDays: LogRetentionSchema.optional(),
   hideSensitive: z.boolean().optional(),
   tally: TallyAddressSchema.optional(),
+  /**
+   * Not a setting. The approval PIN, needed when one is set and the change turns on Direct Write
+   * or moves the Tally address.
+   */
+  pin: z
+    .string()
+    .regex(/^\d{4,8}$/, "The PIN is 4 to 8 digits.")
+    .optional(),
 });
 export type SettingsUpdate = z.infer<typeof SettingsUpdateSchema>;
 

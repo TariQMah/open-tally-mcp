@@ -2,9 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "021a53cf-6729-4460-b1c9-4c8cbb8fe23c",
-  "prevIds": [
-    "78df5d41-1222-4166-a122-f978d56574d6"
-  ],
+  "prevIds": ["78df5d41-1222-4166-a122-f978d56574d6"],
   "ddl": [
     {
       "name": "drafts",
@@ -589,54 +587,42 @@
     {
       "table": "drafts",
       "name": "drafts_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "log",
       "name": "log_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "notes",
       "name": "notes_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "secrets",
       "name": "secrets_pk",
-      "columns": [
-        "name"
-      ],
+      "columns": ["name"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sessions",
       "name": "sessions_pk",
-      "columns": [
-        "hash"
-      ],
+      "columns": ["hash"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "settings",
       "name": "settings_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     }

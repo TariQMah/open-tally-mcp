@@ -1,0 +1,442 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
+import type { Draft, Ledger } from "@otm/shared";
+
+import { harness, imports, voucher, type Harness } from "../testing.ts";
+import { ChangeError } from "./service.ts";
+import type { ChangeOutcome, ChangeRequest } from "./types.ts";
+
+let h: Harness;
+beforeEach(() => {
+  h = harness();
+});
+afterEach(async () => {
+  await h.stop();
+});
+
+const origin = { client: "Test app" };
+
+const create = (change = {}): ChangeRequest => ({
+  target: "voucher",
+  operation: "create",
+  company: h.company,
+  after: voucher(change),
+});
+
+const submit = (request: ChangeRequest): Promise<ChangeOutcome> =>
+  h.core.changes.submit(request, origin);
+
+function draftOf(outcome: ChangeOutcome): Draft {
+  if (outcome.status === "refused") throw new Error(outcome.messages.map((m) => m.message).join());
+  return outcome.draft;
+}
+
+const pending = async (request: ChangeRequest = create()): Promise<Draft> =>
+  draftOf(await submit(request));
+
+const direct = (): void => void h.core.settings.update({ mode: "direct" });
+const logged = () => h.core.log.list({ limit: 50, offset: 0 }).entries;
+const approve = (draft: Draft) => h.core.changes.approve(draft.id, draft.revision);
+
+/** An entry made by hand in Tally. */
+const handmade = () =>
+  h.fake.addVoucher({
+    date: "2026-04-02",
+    type: "Payment",
+    lines: [
+      { ledger: "Rent", amount: -700_00 },
+      { ledger: "Cash", amount: 700_00 },
+    ],
+  });
+
+describe("drafts and approval", () => {
+  test("nothing reaches Tally until approved, then it is posted, read back and logged", async () => {
+    const outcome = await submit(create());
+    expect(outcome.status).toBe("draft");
+    if (outcome.status !== "draft") return;
+    expect(outcome.url).toBe(`http://127.0.0.1:47800/approvals?draft=${outcome.draft.id}`);
+    expect(imports(h.fake)).toBe(0);
+
+    const posted = await approve(outcome.draft);
+    expect(posted.status).toBe("posted");
+    expect(posted.tallyResult?.tallyId).toBeDefined();
+    expect(h.fake.vouchers).toHaveLength(1);
+    expect(h.fake.vouchers[0]?.remoteId).toBe(`otm-${outcome.draft.id}`);
+    expect(logged()).toMatchObject([
+      { outcome: "posted", approvedBy: "User in the web page", mode: "approval" },
+    ]);
+  });
+
+  test("a double click, two tabs, or many approvals post once", async () => {
+    const draft = await pending();
+    const results = await Promise.allSettled([approve(draft), approve(draft), approve(draft)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(h.fake.vouchers).toHaveLength(1);
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  test("approve and reject at once never both happen", async () => {
+    const first = await pending();
+    const approved = approve(first).catch((e: unknown) => e);
+    const rejected = await h.core.changes.reject(first.id);
+    await approved;
+    expect(rejected.status).toBe("rejected");
+    expect(h.core.changes.getDraft(first.id)?.status).toBe("rejected");
+    expect(imports(h.fake)).toBe(0);
+    await expect(approve(first)).rejects.toBeInstanceOf(ChangeError);
+  });
+
+  test("an edit raises the revision, and approving the old one does nothing", async () => {
+    const draft = await pending();
+    const edited = await h.core.changes.edit(draft.id, {
+      target: "voucher",
+      revision: 1,
+      after: voucher({ narration: "Corrected" }),
+    });
+    expect(edited.revision).toBe(2);
+    await expect(approve(draft)).rejects.toMatchObject({ status: 409 });
+    expect(imports(h.fake)).toBe(0);
+    await approve(edited);
+    expect(h.fake.vouchers[0]?.narration).toBe("Corrected");
+  });
+
+  test("a bad request is refused with how to fix it", async () => {
+    const outcome = await submit(
+      create({
+        lines: [
+          { ledger: "HDFC", debit: "10" },
+          { ledger: "Cash", credit: "10" },
+        ],
+      }),
+    );
+    expect(outcome).toMatchObject({ status: "refused" });
+    if (outcome.status !== "refused") return;
+    expect(outcome.messages[0]?.message).toContain("Did you mean 'HDFC Bank A/c'?");
+  });
+
+  test("unbalanced entries, early dates and a closed company are refused", async () => {
+    const unbalanced = create();
+    if (unbalanced.target === "voucher" && unbalanced.operation === "create") {
+      unbalanced.after.lines[0]!.amountPaise = 1;
+    }
+    expect((await submit(unbalanced)).status).toBe("refused");
+    expect((await submit(create({ date: "2001-04-01" }))).status).toBe("refused");
+    h.fake.companyOpen = false;
+    expect((await submit(create())).status).toBe("refused");
+    expect(imports(h.fake)).toBe(0);
+  });
+
+  test("a likely duplicate is a warning, not a refusal", async () => {
+    handmade();
+    const draft = await pending(
+      create({
+        date: "2026-04-02",
+        lines: [
+          { ledger: "Rent", debit: "700" },
+          { ledger: "Cash", credit: "700" },
+        ],
+      }),
+    );
+    expect(draft.validationMessages).toMatchObject([{ level: "warning" }]);
+    expect((await approve(draft)).status).toBe("posted");
+  });
+
+  test("Tally being closed at approval leaves the draft waiting", async () => {
+    const draft = await pending();
+    h.fake.companyOpen = false;
+    await expect(approve(draft)).rejects.toMatchObject({ status: 503 });
+    expect(h.core.changes.getDraft(draft.id)?.status).toBe("draft");
+    h.fake.companyOpen = true;
+    expect((await approve(draft)).status).toBe("posted");
+  });
+
+  test("an entry Tally refuses ends as failed", async () => {
+    direct();
+    h.fake.faults.push({
+      on: "import",
+      ignore: true,
+      reply:
+        "<ENVELOPE><BODY><DATA><LINEERROR>No.</LINEERROR><IMPORTRESULT><ERRORS>1</ERRORS>" +
+        "</IMPORTRESULT></DATA></BODY></ENVELOPE>",
+    });
+    const outcome = await submit(create());
+    expect(outcome).toMatchObject({ status: "failed", message: "Tally refused: No." });
+    expect(logged()).toMatchObject([{ outcome: "failed" }]);
+  });
+});
+
+describe("modes and scope", () => {
+  test("Direct Write posts at once and logs no approver", async () => {
+    direct();
+    expect((await submit(create())).status).toBe("posted");
+    expect(logged()).toMatchObject([{ approvedBy: null, mode: "direct" }]);
+  });
+
+  test("Read Only refuses, and a later switch stops a waiting draft", async () => {
+    const draft = await pending();
+    h.core.settings.update({ mode: "read_only" });
+    expect((await submit(create())).status).toBe("refused");
+    await expect(approve(draft)).rejects.toMatchObject({ status: 409 });
+    expect(imports(h.fake)).toBe(0);
+  });
+
+  test("a switch to Read Only while posting is being prepared stops it", async () => {
+    const draft = await pending();
+    h.fake.faults.push({ on: "export", delayMs: 100 });
+    const approval = approve(draft);
+    await Bun.sleep(20);
+    h.core.settings.update({ mode: "read_only" });
+    expect((await approval).status).toBe("failed");
+    expect(imports(h.fake)).toBe(0);
+  });
+
+  test("a mode per company applies only to that company", async () => {
+    h.core.settings.update({
+      perCompanyModesEnabled: true,
+      companyModes: { [h.company]: "direct" },
+    });
+    expect((await submit(create())).status).toBe("posted");
+  });
+
+  test('"only its own entries" refuses handmade ones and allows its own', async () => {
+    const entry = handmade();
+    direct();
+    h.core.settings.update({ editScope: "own" });
+    const refused = await submit({
+      target: "voucher",
+      operation: "delete",
+      company: h.company,
+      targetId: h.fake.guid(entry.masterId),
+    });
+    expect(refused.status).toBe("refused");
+
+    const own = draftOf(await submit(create()));
+    const removed = await submit({
+      target: "voucher",
+      operation: "delete",
+      company: h.company,
+      targetId: own.tallyResult?.tallyId ?? "",
+    });
+    expect(removed.status).toBe("posted");
+    expect(h.fake.vouchers).toEqual([entry]);
+  });
+
+  test("an entry with details that would be lost is refused", async () => {
+    const entry = handmade();
+    entry.extra =
+      "<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>X</STOCKITEMNAME></ALLINVENTORYENTRIES.LIST>";
+    const outcome = await submit({
+      target: "voucher",
+      operation: "alter",
+      company: h.company,
+      targetId: h.fake.guid(entry.masterId),
+      after: voucher({ date: "2026-04-02" }),
+    });
+    expect(outcome.status).toBe("refused");
+  });
+});
+
+describe("changed in Tally since the draft", () => {
+  test.each(["alter", "delete"] as const)("%s stops and says so", async (operation) => {
+    const entry = handmade();
+    const targetId = h.fake.guid(entry.masterId);
+    const base = { target: "voucher", company: h.company, targetId } as const;
+    const draft = await pending(
+      operation === "delete"
+        ? { ...base, operation }
+        : { ...base, operation, after: voucher({ date: "2026-04-02" }) },
+    );
+    h.fake.touch(entry);
+    const done = await approve(draft);
+    expect(done.status).toBe("failed");
+    expect(done.tallyResult?.message).toContain("changed in Tally");
+    expect(imports(h.fake)).toBe(0);
+  });
+});
+
+describe("lost replies", () => {
+  beforeEach(async () => {
+    await h.stop();
+    h = harness({ tallyTimeoutMs: 150 });
+  });
+
+  const loseReply = (): void => void h.fake.faults.push({ on: "import", delayMs: 300 });
+
+  test("a create whose reply was lost is found and not sent again", async () => {
+    direct();
+    loseReply();
+    const outcome = await submit(create());
+    expect(outcome.status).toBe("posted");
+    expect(h.fake.vouchers).toHaveLength(1);
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  /** The reply is lost and Tally cannot be looked at either. */
+  function loseReplyAndLookup(carriedOut: boolean): void {
+    const original = h.fake.respond.bind(h.fake);
+    h.fake.respond = (xml) => {
+      if (!xml.includes("<TALLYREQUEST>Import</TALLYREQUEST>")) return original(xml);
+      h.fake.respond = original;
+      if (carriedOut) original(xml);
+      // Tally then closes the company, so the lookup cannot answer.
+      h.fake.companyOpen = false;
+      return "";
+    };
+  }
+
+  test.each([true, false])("unknown, carried out: %p", async (carriedOut) => {
+    const draft = await pending();
+    loseReplyAndLookup(carriedOut);
+    expect((await approve(draft)).status).toBe("unknown");
+    expect(logged()).toMatchObject([{ outcome: "unknown" }]);
+    await expect(approve(draft)).rejects.toMatchObject({ status: 503 });
+
+    h.fake.companyOpen = true;
+    expect((await approve(draft)).status).toBe("posted");
+    expect(h.fake.vouchers).toHaveLength(1);
+    expect(imports(h.fake)).toBe(carriedOut ? 1 : 2);
+    expect(logged()).toMatchObject([{ outcome: "posted" }]);
+  });
+
+  test("asking again in Direct Write does not make a second entry", async () => {
+    direct();
+    loseReplyAndLookup(true);
+    const first = await submit(create());
+    expect(first.status).toBe("unknown");
+    h.fake.companyOpen = true;
+    const second = await submit(create());
+    expect(second.status).toBe("posted");
+    expect(draftOf(second).id).toBe(draftOf(first).id);
+    expect(h.fake.vouchers).toHaveLength(1);
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  test.each([
+    ["alter", true],
+    ["alter", false],
+    ["delete", true],
+    ["delete", false],
+  ] as const)("voucher %s, carried out: %p", async (operation, carriedOut) => {
+    const entry = handmade();
+    const targetId = h.fake.guid(entry.masterId);
+    const base = { target: "voucher", company: h.company, targetId } as const;
+    const draft = await pending(
+      operation === "delete"
+        ? { ...base, operation }
+        : { ...base, operation, after: voucher({ date: "2026-04-02", narration: "New" }) },
+    );
+    loseReplyAndLookup(carriedOut);
+    expect((await approve(draft)).status).toBe("unknown");
+    h.fake.companyOpen = true;
+    await h.core.changes.resolveUnknown();
+    expect(h.core.changes.getDraft(draft.id)?.status).toBe(carriedOut ? "posted" : "unknown");
+    if (!carriedOut) expect((await approve(draft)).status).toBe("posted");
+    expect(imports(h.fake)).toBe(carriedOut ? 1 : 2);
+    expect(h.fake.vouchers).toHaveLength(operation === "delete" ? 0 : 1);
+  });
+
+  const party: Ledger = { name: "New Party", group: "Sundry Debtors", state: "Goa" };
+
+  test.each([
+    ["create", true],
+    ["create", false],
+    ["alter", true],
+    ["alter", false],
+    ["delete", true],
+    ["delete", false],
+  ] as const)("ledger %s, carried out: %p", async (operation, carriedOut) => {
+    if (operation !== "create") h.fake.addLedger("Old Party", "Sundry Debtors");
+    const base = { target: "ledger", company: h.company } as const;
+    const draft = await pending(
+      operation === "create"
+        ? { ...base, operation, after: party }
+        : operation === "alter"
+          ? { ...base, operation, targetId: "Old Party", after: party }
+          : { ...base, operation, targetId: "Old Party" },
+    );
+    loseReplyAndLookup(carriedOut);
+    expect((await approve(draft)).status).toBe("unknown");
+    h.fake.companyOpen = true;
+    await h.core.changes.resolveUnknown();
+    expect(h.core.changes.getDraft(draft.id)?.status).toBe(carriedOut ? "posted" : "unknown");
+    if (!carriedOut) expect((await approve(draft)).status).toBe("posted");
+    expect(imports(h.fake)).toBe(carriedOut ? 1 : 2);
+    const names = h.fake.ledgers.map((l) => l.name);
+    expect(names.includes("New Party")).toBe(operation !== "delete");
+    expect(names.includes("Old Party")).toBe(false);
+  });
+
+  test("an unknown draft can be rejected only when it is not in Tally", async () => {
+    const draft = await pending();
+    loseReplyAndLookup(false);
+    await approve(draft);
+    h.fake.companyOpen = true;
+    expect((await h.core.changes.reject(draft.id)).status).toBe("failed");
+    expect(h.fake.vouchers).toHaveLength(0);
+  });
+});
+
+describe("restart", () => {
+  test("a draft left posting becomes unknown, and is looked up before any retry", async () => {
+    const draft = await pending();
+    h.core.drafts.move(draft.id, "draft", "approved");
+    h.core.drafts.move(draft.id, "approved", "posting");
+    const core = h.restart();
+    core.changes.recover();
+    expect(core.changes.getDraft(draft.id)?.status).toBe("unknown");
+
+    // It had arrived before the crash.
+    await core.tally().client.createVoucher(h.company, voucher(), { requestId: draft.id });
+    const done = await core.changes.approve(draft.id, 1);
+    expect(done.status).toBe("posted");
+    expect(h.fake.vouchers).toHaveLength(1);
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  test("a draft approved but never sent fails, and waiting drafts stay", async () => {
+    const waiting = await pending();
+    const approved = await pending(create({ narration: "Other" }));
+    h.core.drafts.move(approved.id, "draft", "approved");
+    const core = h.restart();
+    core.changes.recover();
+    expect(core.changes.getDraft(approved.id)?.status).toBe("failed");
+    expect(core.changes.getDraft(waiting.id)?.status).toBe("draft");
+    expect(imports(h.fake)).toBe(0);
+  });
+});
+
+describe("ledgers", () => {
+  test("a change sends only what differs and remembers ledgers made here", async () => {
+    direct();
+    const base = { target: "ledger", company: h.company } as const;
+    const after: Ledger = { name: "New Party", group: "sundry debtors", state: "Goa" };
+    const made = await submit({ ...base, operation: "create", after });
+    expect(made.status).toBe("posted");
+    expect(draftOf(made).after).toMatchObject({ group: "Sundry Debtors" });
+
+    h.core.settings.update({ editScope: "own" });
+    const changed = await submit({
+      ...base,
+      operation: "alter",
+      targetId: "New Party",
+      after: { name: "New Party", group: "Sundry Debtors", creditDays: 30 },
+    });
+    expect(changed.status).toBe("posted");
+    expect(draftOf(changed).after).toMatchObject({ state: "Goa", creditDays: 30 });
+    const sent = h.fake.requests.findLast((r) => r.includes('ACTION="Alter"')) ?? "";
+    expect(sent).not.toContain("LEDMAILINGDETAILS");
+
+    const other = await submit({ ...base, operation: "delete", targetId: "Asha Stores" });
+    expect(other.status).toBe("refused");
+  });
+
+  test("an existing name is not created again", async () => {
+    const outcome = await submit({
+      target: "ledger",
+      operation: "create",
+      company: h.company,
+      after: { name: "cash", group: "Cash-in-Hand" },
+    });
+    expect(outcome.status).toBe("refused");
+  });
+});

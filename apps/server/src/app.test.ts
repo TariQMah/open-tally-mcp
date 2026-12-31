@@ -1,20 +1,236 @@
-import { expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 
-import { HealthResponseSchema } from "@otm/shared";
+import {
+  DraftListResponseSchema,
+  HealthResponseSchema,
+  SettingsSchema,
+  StatusResponseSchema,
+} from "@otm/shared";
+import { Hono } from "hono";
 
 import { createApp } from "./app.ts";
+import { harness, PORT, voucher, type Harness } from "./testing.ts";
 import { embeddedWebFiles } from "./web.ts";
 
-test("health check answers and unknown API paths do not serve the web page", async () => {
-  const app = createApp(new Map([["/index.html", new Blob(["page"])]]));
+let h: Harness;
+let app: Hono;
+let opened: number;
+const HOST = `127.0.0.1:${PORT}`;
+const ORIGIN = `http://${HOST}`;
 
-  const health = await app.request("/api/health");
-  expect(health.status).toBe(200);
+beforeEach(() => {
+  h = harness();
+  opened = 0;
+  const mcp = new Hono().all("/", (c) => c.text("mcp"));
+  app = createApp({
+    core: h.core,
+    webFiles: new Map([["/index.html", new Blob(["page"], { type: "text/html" })]]),
+    port: () => PORT,
+    mcp,
+    control: { token: "control-token", openPage: () => void opened++ },
+  });
+});
+afterEach(async () => {
+  await h.stop();
+});
+
+interface Call {
+  method?: string;
+  body?: unknown;
+  cookie?: string;
+  headers?: Record<string, string>;
+}
+
+async function call(path: string, options: Call = {}): Promise<Response> {
+  const method = options.method ?? "GET";
+  return app.request(path, {
+    method,
+    headers: {
+      host: HOST,
+      ...(method === "GET" ? {} : { origin: ORIGIN }),
+      ...(options.cookie ? { cookie: options.cookie } : {}),
+      ...options.headers,
+    },
+    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+  });
+}
+
+async function signIn(): Promise<string> {
+  const response = await call("/api/session", {
+    method: "POST",
+    body: { code: h.core.auth.createCode() },
+  });
+  return response.headers.get("set-cookie")?.split(";")[0] ?? "";
+}
+
+test("health check answers and unknown paths do not serve the web page", async () => {
+  const health = await call("/api/health");
   expect(HealthResponseSchema.parse(await health.json()).ok).toBe(true);
+  expect((await call("/approvals")).status).toBe(200);
+  expect((await call("/missing.js")).status).toBe(404);
+  const page = await call("/");
+  expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+  expect(page.headers.get("x-frame-options")).toBe("DENY");
+});
 
-  expect((await app.request("/api/nothing")).status).toBe(404);
-  expect((await app.request("/approvals")).status).toBe(200);
-  expect((await app.request("/missing.js")).status).toBe(404);
+test("a sign-in code works once and gives a strict, HttpOnly cookie", async () => {
+  const code = h.core.auth.createCode();
+  const first = await call("/api/session", { method: "POST", body: { code } });
+  expect(first.status).toBe(200);
+  const cookie = first.headers.get("set-cookie") ?? "";
+  expect(cookie).toContain("HttpOnly");
+  expect(cookie).toContain("SameSite=Strict");
+  expect((await call("/api/session", { method: "POST", body: { code } })).status).toBe(401);
+  // Only the hash is stored.
+  const stored = JSON.stringify(h.core.db.sqlite.query("SELECT * FROM sessions").all());
+  expect(stored).not.toContain(cookie.split(";")[0]?.split("=")[1] ?? "?");
+});
+
+test.each([
+  ["GET", "/api/status"],
+  ["GET", "/api/companies"],
+  ["GET", "/api/drafts"],
+  ["GET", "/api/drafts/x"],
+  ["PUT", "/api/drafts/x"],
+  ["POST", "/api/drafts/x/approve"],
+  ["POST", "/api/drafts/x/reject"],
+  ["GET", "/api/log"],
+  ["POST", "/api/log/delete"],
+  ["GET", "/api/settings"],
+  ["PUT", "/api/settings"],
+  ["PUT", "/api/settings/pin"],
+  ["GET", "/api/connect"],
+  ["POST", "/api/connect/x"],
+  ["GET", "/api/notes"],
+  ["POST", "/api/notes"],
+  ["POST", "/api/notes/x/accept"],
+  ["DELETE", "/api/notes/x"],
+])("%s %s needs the cookie, and the MCP token is no substitute", async (method, path) => {
+  expect((await call(path, { method })).status).toBe(401);
+  const headers = { authorization: `Bearer ${h.core.auth.mcpToken}` };
+  expect((await call(path, { method, headers })).status).toBe(401);
+  expect((await call(path, { method, cookie: "otm_session=made-up" })).status).toBe(401);
+});
+
+test("other sites, other hosts and missing Origin are turned away", async () => {
+  const cookie = await signIn();
+  const token = { authorization: `Bearer ${h.core.auth.mcpToken}` };
+  for (const path of ["/api/health", "/api/settings", "/mcp", "/"]) {
+    const rebound = await call(path, { cookie, headers: { ...token, host: `evil.test:${PORT}` } });
+    expect(rebound.status).toBe(403);
+    for (const origin of ["https://evil.test", "http://127.0.0.1:3000", "null"]) {
+      const crossSite = await call(path, { cookie, headers: { ...token, origin } });
+      expect(crossSite.status).toBe(403);
+    }
+  }
+  const noOrigin = await app.request("/api/settings", {
+    method: "PUT",
+    headers: { host: HOST, cookie },
+    body: JSON.stringify({ mode: "direct" }),
+  });
+  expect(noOrigin.status).toBe(403);
+  expect(h.core.settings.get().mode).toBe("approval");
+});
+
+test("/mcp needs its token, and a web session is not one", async () => {
+  const cookie = await signIn();
+  expect((await call("/mcp", { method: "POST", cookie })).status).toBe(401);
+  const headers = { authorization: `Bearer ${h.core.auth.mcpToken}` };
+  const allowed = await app.request("/mcp", {
+    method: "POST",
+    headers: { host: HOST, ...headers },
+  });
+  expect(await allowed.text()).toBe("mcp");
+});
+
+test("a second start can ask for the page only with the control token", async () => {
+  const post = (token: string) =>
+    app.request("/control/open", {
+      method: "POST",
+      headers: { host: HOST, authorization: `Bearer ${token}` },
+    });
+  expect((await post(h.core.auth.mcpToken)).status).toBe(401);
+  expect((await post("control-token")).status).toBe(200);
+  expect(opened).toBe(1);
+});
+
+test("a large or broken body is refused", async () => {
+  const cookie = await signIn();
+  const big = await call("/api/notes", {
+    method: "POST",
+    cookie,
+    body: { company: "A", text: "x".repeat(1_100_000) },
+  });
+  expect(big.status).toBe(413);
+  const broken = await app.request("/api/notes", {
+    method: "POST",
+    headers: { host: HOST, origin: ORIGIN, cookie },
+    body: "{",
+  });
+  expect(broken.status).toBe(400);
+});
+
+test("drafts are listed, approved and reported through the API", async () => {
+  const cookie = await signIn();
+  const outcome = await h.core.changes.submit(
+    { target: "voucher", operation: "create", company: h.company, after: voucher() },
+    { client: "Test app" },
+  );
+  if (outcome.status !== "draft") throw new Error(outcome.status);
+  const listed = await call("/api/drafts?status=draft", { cookie });
+  expect(DraftListResponseSchema.parse(await listed.json()).total).toBe(1);
+  const status = StatusResponseSchema.parse(await (await call("/api/status", { cookie })).json());
+  expect(status).toMatchObject({ pendingDrafts: 1, openCompanies: [h.company] });
+
+  const path = `/api/drafts/${outcome.draft.id}/approve`;
+  const stale = await call(path, { method: "POST", cookie, body: { revision: 2 } });
+  expect(stale.status).toBe(409);
+  const done = await call(path, { method: "POST", cookie, body: { revision: 1 } });
+  expect(done.status).toBe(200);
+  expect(h.fake.vouchers).toHaveLength(1);
+});
+
+test("with a PIN, approval, Direct Write and a new Tally address need it", async () => {
+  const cookie = await signIn();
+  const put = (path: string, body: unknown) => call(path, { method: "PUT", cookie, body });
+  expect((await put("/api/settings/pin", { newPin: "1234" })).status).toBe(200);
+  expect((await put("/api/settings/pin", { newPin: null })).status).toBe(403);
+  expect((await put("/api/settings/pin", { currentPin: "0000", newPin: null })).status).toBe(403);
+  expect((await put("/api/settings", { mode: "direct" })).status).toBe(403);
+  const moved = { tally: { host: "192.168.1.9", port: 9000 } };
+  expect((await put("/api/settings", moved)).status).toBe(403);
+  const perCompany = { perCompanyModesEnabled: true, companyModes: { A: "direct" } };
+  expect((await put("/api/settings", perCompany)).status).toBe(403);
+  // Tightening needs no PIN.
+  expect((await put("/api/settings", { mode: "read_only" })).status).toBe(200);
+  const allowed = await put("/api/settings", { mode: "direct", pin: "1234" });
+  expect(SettingsSchema.parse(await allowed.json())).toMatchObject({
+    mode: "direct",
+    approvalPinEnabled: true,
+  });
+  const row = h.core.db.sqlite.query("SELECT data FROM settings").get();
+  expect(JSON.stringify(row)).not.toContain("1234");
+  expect(JSON.stringify(h.core.db.sqlite.query("SELECT * FROM secrets").all())).not.toContain(
+    '"1234"',
+  );
+  const approve = await call("/api/drafts/x/approve", {
+    method: "POST",
+    cookie,
+    body: { revision: 1 },
+  });
+  expect(approve.status).toBe(403);
+});
+
+test("wrong PINs lock, even when sent all at once", async () => {
+  await h.core.auth.changePin({ newPin: "1234" });
+  const guesses = await Promise.allSettled(
+    Array.from({ length: 12 }, () => h.core.auth.requirePin("0000")),
+  );
+  const locked = guesses.filter(
+    (g) => g.status === "rejected" && (g.reason as { status?: number }).status === 429,
+  );
+  expect(locked).toHaveLength(7);
+  await expect(h.core.auth.requirePin("1234")).rejects.toMatchObject({ status: 429 });
 });
 
 test.each(["dist/", "web/dist/"])("finds web files embedded under %p", (prefix) => {

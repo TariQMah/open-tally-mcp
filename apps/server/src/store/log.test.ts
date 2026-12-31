@@ -1,0 +1,58 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+
+import { harness, voucher, type Harness } from "../testing.ts";
+
+let h: Harness;
+beforeEach(() => {
+  h = harness();
+});
+afterEach(async () => {
+  await h.stop();
+});
+
+async function submit(narration: string): Promise<string> {
+  const outcome = await h.core.changes.submit(
+    {
+      target: "voucher",
+      operation: "create",
+      company: h.company,
+      after: voucher({ narration }),
+    },
+    { client: "Test app" },
+  );
+  if (outcome.status === "refused") throw new Error("refused");
+  return outcome.draft.id;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+const all = { limit: 50, offset: 0 };
+
+test("cleanup removes old log entries and finished drafts, never unfinished ones", async () => {
+  const waiting = await submit("waiting");
+  const posted = await submit("posted");
+  await h.core.changes.approve(posted, 1);
+
+  h.core.log.cleanUp(30, Date.now() + 29 * DAY);
+  expect(h.core.log.list(all).total).toBe(1);
+  h.core.log.cleanUp(null, Date.now() + 4000 * DAY);
+  expect(h.core.log.list(all).total).toBe(1);
+
+  h.core.log.cleanUp(30, Date.now() + 31 * DAY);
+  expect(h.core.log.list(all).total).toBe(0);
+  expect(h.core.changes.getDraft(posted)).toBeNull();
+  expect(h.core.changes.getDraft(waiting)?.status).toBe("draft");
+});
+
+test("deleting by hand removes the chosen entries and their drafts", async () => {
+  const first = await submit("first");
+  const second = await submit("second");
+  await h.core.changes.approve(first, 1);
+  await h.core.changes.approve(second, 1);
+  const entry = h.core.log.list(all).entries.find((e) => e.draftId === first);
+
+  expect(h.core.log.delete({ ids: [entry?.id ?? ""] })).toBe(1);
+  expect(h.core.changes.getDraft(first)).toBeNull();
+  expect(h.core.log.delete({ before: new Date(Date.now() - DAY).toISOString() })).toBe(0);
+  expect(h.core.log.delete({ all: true })).toBe(1);
+  expect(h.core.changes.getDraft(second)).toBeNull();
+});

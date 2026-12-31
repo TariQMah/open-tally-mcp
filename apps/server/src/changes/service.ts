@@ -1,0 +1,541 @@
+/**
+ * The life of a change: check, draft, approve, check again, post, read back, log.
+ *
+ * Everything that talks to Tally about a change runs in one queue, so two approvals, or an edit and
+ * an approval, never overlap. Status changes are also guarded in the database.
+ */
+import {
+  LedgerSchema,
+  resolveMode,
+  VoucherSchema,
+  type Draft,
+  type DraftStatus,
+  type Ledger,
+  type Settings,
+  type TallyResult,
+  type ValidationMessage,
+  type Voucher,
+} from "@otm/shared";
+import { TallyError } from "@otm/tally";
+
+import type { TallyConnection } from "../tally.ts";
+import type { DraftStore, StoredDraft } from "../store/drafts.ts";
+import type { LogStore } from "../store/log.ts";
+import type { OwnLedgers } from "../store/own.ts";
+import { hasErrors, inspect, ledgerChanges, loose, signature, type Inspection } from "./inspect.ts";
+import { findInTally, type Finding } from "./outcome.ts";
+import type { ChangeOrigin, ChangeOutcome, ChangeRequest, ChangeService } from "./types.ts";
+
+/** A refusal of something the user asked for on the web page. */
+export class ChangeError extends Error {
+  constructor(
+    readonly status: 404 | 409 | 422 | 503,
+    message: string,
+    readonly details: string[] = [],
+  ) {
+    super(message);
+    this.name = "ChangeError";
+  }
+}
+
+export interface ChangeDependencies {
+  drafts: DraftStore;
+  log: LogStore;
+  own: OwnLedgers;
+  settings(): Settings;
+  tally(): TallyConnection;
+  /** The page where the user approves this draft. */
+  draftUrl(id: string): string;
+  /** For the local log file: never business data. */
+  note?(message: string): void;
+}
+
+export const APPROVER = "User in the web page";
+
+const READ_ONLY = "The mode is Read Only, so nothing is changed in Tally.";
+const NOT_THERE = "Checked Tally: the change is not there. It can be approved again.";
+const UNKNOWN =
+  "Tally stopped answering while this was being posted, so it may or may not be there. " +
+  "Do not send it again. It will be looked up in Tally before anything else is done.";
+const STALE = "This draft has changed since you opened it. Reload the page and check it again.";
+const CHANGED_SINCE =
+  "The entry was changed in Tally after this draft was made. Nothing was posted. " +
+  "Look at the entry and ask for the change again.";
+
+export class Changes implements ChangeService {
+  #tail: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly deps: ChangeDependencies) {}
+
+  #queue<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.#tail.then(work);
+    this.#tail = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Resolves once nothing is being posted. */
+  async idle(): Promise<void> {
+    await this.#tail;
+  }
+
+  getDraft(id: string): Draft | null {
+    return this.deps.drafts.get(id)?.draft ?? null;
+  }
+
+  submit(request: ChangeRequest, origin: ChangeOrigin): Promise<ChangeOutcome> {
+    return this.#queue(() => this.#submit(request, origin));
+  }
+
+  async #submit(request: ChangeRequest, origin: ChangeOrigin): Promise<ChangeOutcome> {
+    const settings = this.deps.settings();
+    const mode = resolveMode(settings, request.company);
+    if (mode === "read_only") return refused(READ_ONLY);
+
+    let inspection: Inspection;
+    try {
+      // An AI that asks again after a lost reply must get the first attempt, not a second entry.
+      const earlier = await this.#settleRepeat(request);
+      if (earlier) return earlier;
+      inspection = await this.#inspect(request);
+    } catch (failure) {
+      if (failure instanceof TallyError) return refused(failure.message);
+      throw failure;
+    }
+    if (hasErrors(inspection.messages)) {
+      return { status: "refused", messages: inspection.messages };
+    }
+
+    const stored = this.deps.drafts.insert({
+      ...inspection,
+      company: request.company,
+      target: request.target,
+      operation: request.operation,
+      originClient: origin.client,
+      mode,
+    });
+    const { id } = stored.draft;
+    // Direct Write is read again: the user may have switched it off while Tally was being asked.
+    if (resolveMode(this.deps.settings(), request.company) !== "direct") {
+      return { status: "draft", draft: stored.draft, url: this.deps.draftUrl(id) };
+    }
+    this.deps.drafts.move(id, "draft", "approved");
+    return this.#post(id);
+  }
+
+  #inspect(request: ChangeRequest): Promise<Inspection> {
+    const { own } = this.deps;
+    return inspect(
+      { client: this.deps.tally().client, settings: this.deps.settings(), own },
+      request,
+    );
+  }
+
+  /** Looks up unfinished attempts like this one. Returns an outcome if this must not be sent. */
+  async #settleRepeat(request: ChangeRequest): Promise<ChangeOutcome | null> {
+    for (const stored of this.deps.drafts.withStatus("unknown")) {
+      if (!sameRequest(stored.draft, request)) continue;
+      const settled = await this.#settle(stored);
+      const { draft } = this.deps.drafts.require(stored.draft.id);
+      if (settled.state === "applied") {
+        return {
+          status: "posted",
+          draft,
+          result: draft.tallyResult ?? { ok: true, message: settled.message },
+        };
+      }
+      if (settled.state === "absent") {
+        if (resolveMode(this.deps.settings(), draft.company) === "direct") {
+          return this.#post(draft.id);
+        }
+        return { status: "unknown", draft, message: NOT_THERE };
+      }
+      return { status: "failed", draft, message: settled.message };
+    }
+    return null;
+  }
+
+  /** Looks in Tally and records what was found. Throws `TallyError` if Tally cannot be asked. */
+  async #settle(stored: StoredDraft): Promise<Finding> {
+    const finding = await findInTally(this.deps.tally().client, stored);
+    const { id } = stored.draft;
+    if (finding.state === "applied") {
+      this.#finish(id, "unknown", "posted", result(true, finding.message, finding));
+    } else if (finding.state === "conflict") {
+      this.#finish(id, "unknown", "failed", result(false, finding.message));
+    } else {
+      this.deps.drafts.setResult(id, result(false, NOT_THERE));
+    }
+    return finding;
+  }
+
+  #finish(
+    id: string,
+    from: DraftStatus,
+    to: "posted" | "failed" | "unknown",
+    outcome: TallyResult,
+  ): Draft {
+    const { drafts, log, own } = this.deps;
+    if (drafts.move(id, from, to, { result: outcome })) {
+      const stored = drafts.require(id);
+      log.record(stored, to, outcome.message);
+      const { draft } = stored;
+      if (to === "posted" && draft.target === "ledger" && draft.operation === "create") {
+        if (outcome.tallyId) own.add(draft.company, outcome.tallyId);
+      }
+      this.deps.note?.(`Draft ${id}: ${draft.operation} ${draft.target} ${to}.`);
+    }
+    return drafts.require(id).draft;
+  }
+
+  /** Sends an approved draft, or one found to be absent after a lost reply. */
+  async #post(id: string): Promise<ChangeOutcome> {
+    const { drafts } = this.deps;
+    let stored = drafts.require(id);
+    const from = stored.draft.status;
+    const settings = this.deps.settings();
+    const mode = resolveMode(settings, stored.draft.company);
+    if (from !== "approved" && from !== "unknown") throw new ChangeError(409, STALE);
+    if (mode === "read_only") {
+      if (from === "unknown") return { status: "unknown", draft: stored.draft, message: READ_ONLY };
+      const draft = this.#finish(id, from, "failed", result(false, READ_ONLY));
+      return { status: "failed", draft, message: READ_ONLY };
+    }
+    if (!drafts.move(id, from, "posting")) throw new ChangeError(409, STALE);
+    stored = drafts.require(id);
+
+    const connection = this.deps.tally();
+    const sent = connection.transport.writes;
+    try {
+      const inspection = await this.#inspect(requestOf(stored));
+      const problem = hasErrors(inspection.messages)
+        ? inspection.messages
+            .filter((m) => m.level === "error")
+            .map((m) => m.message)
+            .join(" ")
+        : inspection.alterId !== stored.alterId
+          ? CHANGED_SINCE
+          : null;
+      if (problem !== null) {
+        const draft = this.#finish(id, "posting", "failed", result(false, problem));
+        return { status: "failed", draft, message: problem };
+      }
+      const written = await this.#write(connection, stored);
+      const draft = this.#finish(id, "posting", "posted", written);
+      return { status: "posted", draft, result: written };
+    } catch (failure) {
+      return this.#afterFailure(id, failure, connection.transport.writes > sent, from);
+    }
+  }
+
+  async #afterFailure(
+    id: string,
+    failure: unknown,
+    sent: boolean,
+    from: "approved" | "unknown",
+  ): Promise<ChangeOutcome> {
+    const message = failure instanceof TallyError ? failure.message : "Something went wrong here.";
+    if (!(failure instanceof TallyError)) {
+      this.deps.note?.(
+        `Draft ${id}: unexpected ${failure instanceof Error ? failure.name : "error"}.`,
+      );
+    }
+    // Only these replies prove that Tally did not take the change. Anything else after a send,
+    // including a failed read-back, leaves it open.
+    const refusedByTally =
+      failure instanceof TallyError && (failure.code === "rejected" || failure.code === "changed");
+    // A retry that could not even start stays open, so it can be tried again.
+    if (!sent && from === "unknown") {
+      const draft = this.#finish(id, "posting", "unknown", result(false, NOT_THERE));
+      return { status: "unknown", draft, message: `${message} ${NOT_THERE}` };
+    }
+    if (!sent || refusedByTally) {
+      const note = sent ? message : `Nothing was sent to Tally. ${message}`;
+      const draft = this.#finish(id, "posting", "failed", result(false, note));
+      return { status: "failed", draft, message: note };
+    }
+    const unknown = this.#finish(id, "posting", "unknown", result(false, UNKNOWN));
+    try {
+      const finding = await this.#settle(this.deps.drafts.require(id));
+      const { draft } = this.deps.drafts.require(id);
+      if (finding.state === "applied") {
+        return { status: "posted", draft, result: result(true, finding.message, finding) };
+      }
+      if (finding.state === "conflict") {
+        return { status: "failed", draft, message: finding.message };
+      }
+      return { status: "unknown", draft, message: `${message} ${NOT_THERE}` };
+    } catch (lookup) {
+      if (!(lookup instanceof TallyError)) throw lookup;
+      return { status: "unknown", draft: unknown, message: UNKNOWN };
+    }
+  }
+
+  async #write(connection: TallyConnection, stored: StoredDraft): Promise<TallyResult> {
+    const { client } = connection;
+    const { draft, alterId, entryDate } = stored;
+    const { company, id } = draft;
+    const options = {
+      ...(alterId === null ? {} : { expectedAlterId: alterId }),
+      ...(entryDate === null ? {} : { date: entryDate }),
+    };
+    const targetId = draft.targetId ?? "";
+    if (draft.target === "voucher") {
+      if (draft.operation === "delete") {
+        const done = await client.deleteVoucher(company, targetId, options);
+        return result(true, done.message, done);
+      }
+      const after = VoucherSchema.parse(draft.after);
+      const done =
+        draft.operation === "create"
+          ? await client.createVoucher(company, after, { requestId: id })
+          : await client.alterVoucher(company, targetId, after, options);
+      return result(true, done.message, done);
+    }
+    if (draft.operation === "delete") {
+      const done = await client.deleteLedger(company, targetId, options);
+      return result(true, done.message, done);
+    }
+    const done =
+      draft.operation === "create"
+        ? await client.createLedger(company, ledgerOf(draft.after))
+        : await client.alterLedger(
+            company,
+            targetId,
+            ledgerChanges(ledgerOf(draft.before), ledgerOf(draft.after)),
+            options,
+          );
+    return result(true, done.message, done);
+  }
+
+  #require(id: string): StoredDraft {
+    const stored = this.deps.drafts.get(id);
+    if (!stored) throw new ChangeError(404, "That draft does not exist any more.");
+    return stored;
+  }
+
+  #requireAsSeen(id: string, revision: number): StoredDraft {
+    const stored = this.#require(id);
+    const { status } = stored.draft;
+    if (stored.draft.revision !== revision) throw new ChangeError(409, STALE);
+    if (status !== "draft" && status !== "unknown") {
+      throw new ChangeError(409, `This draft is already ${status}.`);
+    }
+    return stored;
+  }
+
+  /** The user's approval of the revision they saw. */
+  approve(id: string, revision: number): Promise<Draft> {
+    return this.#queue(async () => {
+      const stored = this.#requireAsSeen(id, revision);
+      const { draft } = stored;
+      if (resolveMode(this.deps.settings(), draft.company) === "read_only") {
+        throw new ChangeError(409, READ_ONLY);
+      }
+      if (draft.status === "unknown") {
+        const finding = await this.#ask(() => this.#settle(stored));
+        if (finding.state !== "absent") return this.#require(id).draft;
+      } else {
+        // While it is still a draft, a closed Tally leaves it waiting instead of failing it.
+        const inspection = await this.#ask(() => this.#inspect(requestOf(stored)));
+        if (inspection.alterId !== stored.alterId) {
+          if (
+            this.deps.drafts.move(id, "draft", "failed", { result: result(false, CHANGED_SINCE) })
+          ) {
+            this.deps.log.record(this.#require(id), "failed", CHANGED_SINCE);
+          }
+          return this.#require(id).draft;
+        }
+        if (hasErrors(inspection.messages)) {
+          this.deps.drafts.setMessages(id, inspection.messages);
+          throw refusal(inspection.messages);
+        }
+        const approval = {
+          approvedBy: APPROVER,
+          mode: resolveMode(this.deps.settings(), draft.company),
+        };
+        // The user may have rejected it while Tally was being asked.
+        if (!this.deps.drafts.move(id, "draft", "approved", approval, revision)) {
+          throw new ChangeError(409, STALE);
+        }
+      }
+      await this.#post(id);
+      return this.#require(id).draft;
+    });
+  }
+
+  async #ask<T>(question: () => Promise<T>): Promise<T> {
+    try {
+      return await question();
+    } catch (failure) {
+      if (failure instanceof TallyError) throw new ChangeError(503, failure.message);
+      throw failure;
+    }
+  }
+
+  async reject(id: string, reason?: string): Promise<Draft> {
+    const message = reason ? `Rejected: ${reason}` : "Rejected by the user.";
+    const now = this.#require(id).draft.status;
+    // Takes effect at once, even while another draft is being posted.
+    if (now === "draft") {
+      this.deps.drafts.move(id, "draft", "rejected", { result: result(false, message) });
+      return this.#require(id).draft;
+    }
+    if (now !== "unknown") throw new ChangeError(409, `This draft is already ${now}.`);
+    return this.#queue(async () => {
+      const stored = this.#require(id);
+      if (stored.draft.status !== "unknown") {
+        throw new ChangeError(409, `This draft is already ${stored.draft.status}.`);
+      }
+      const finding = await this.#ask(() => this.#settle(stored));
+      if (finding.state !== "absent") {
+        throw new ChangeError(
+          409,
+          finding.state === "applied"
+            ? "It cannot be rejected: it is already in Tally."
+            : finding.message,
+        );
+      }
+      return this.#finish(id, "unknown", "failed", result(false, `${message} It is not in Tally.`));
+    });
+  }
+
+  edit(id: string, request: DraftEditRequestParsed): Promise<Draft> {
+    return this.#queue(async () => {
+      const stored = this.#requireAsSeen(id, request.revision);
+      const { draft } = stored;
+      if (draft.status !== "draft") throw new ChangeError(409, `This draft is ${draft.status}.`);
+      if (draft.operation === "delete") {
+        throw new ChangeError(422, "A delete has nothing to edit. Approve or reject it.");
+      }
+      if (draft.target !== request.target) {
+        throw new ChangeError(422, "A voucher draft stays a voucher, and a ledger draft a ledger.");
+      }
+      if (resolveMode(this.deps.settings(), draft.company) === "read_only") {
+        throw new ChangeError(409, READ_ONLY);
+      }
+      const inspection = await this.#ask(() => this.#inspect(requestOf(stored, request.after)));
+      if (inspection.alterId !== stored.alterId) throw new ChangeError(409, CHANGED_SINCE);
+      if (hasErrors(inspection.messages) || inspection.after === null) {
+        throw refusal(inspection.messages);
+      }
+      if (!this.deps.drafts.edit(id, request.revision, inspection.after, inspection.messages)) {
+        throw new ChangeError(409, STALE);
+      }
+      return this.#require(id).draft;
+    });
+  }
+
+  /** Run at start, before anything is served: what was in flight when the app stopped. */
+  recover(): void {
+    const { drafts, log } = this.deps;
+    for (const { draft } of drafts.withStatus("posting")) {
+      this.#finish(draft.id, "posting", "unknown", result(false, UNKNOWN));
+    }
+    for (const { draft } of drafts.withStatus("approved")) {
+      const message = "The app stopped before posting this. Nothing was sent to Tally.";
+      if (drafts.move(draft.id, "approved", "failed", { result: result(false, message) })) {
+        log.record(drafts.require(draft.id), "failed", message);
+      }
+    }
+  }
+
+  /** Looks up every unknown draft, or one. Leaves them as they are while Tally cannot be asked. */
+  resolveUnknown(id?: string): Promise<void> {
+    return this.#queue(async () => {
+      for (const stored of this.deps.drafts.withStatus("unknown")) {
+        if (id !== undefined && stored.draft.id !== id) continue;
+        try {
+          await this.#settle(stored);
+        } catch (failure) {
+          if (!(failure instanceof TallyError)) throw failure;
+          return;
+        }
+      }
+    });
+  }
+}
+
+/** `DraftEditRequest` after parsing: rupee amounts have become paise. */
+export type DraftEditRequestParsed = { revision: number } & (
+  { target: "voucher"; after: Voucher } | { target: "ledger"; after: Ledger }
+);
+
+const refused = (message: string): ChangeOutcome => ({
+  status: "refused",
+  messages: [{ level: "error", message }],
+});
+
+const refusal = (messages: readonly ValidationMessage[]): ChangeError => {
+  const errors = messages.filter((m) => m.level === "error").map((m) => m.message);
+  return new ChangeError(422, errors[0] ?? "Check the entry.", errors);
+};
+
+function result(
+  ok: boolean,
+  message: string,
+  ids: { tallyId?: string; voucherNumber?: string } = {},
+): TallyResult {
+  return {
+    ok,
+    message,
+    ...(ids.tallyId ? { tallyId: ids.tallyId } : {}),
+    ...(ids.voucherNumber ? { voucherNumber: ids.voucherNumber } : {}),
+  };
+}
+
+const ledgerOf = (value: Draft["after"]): Ledger => {
+  if (value === null || "lines" in value) throw new Error("Not a ledger.");
+  return value;
+};
+
+/** The request a draft stands for, optionally with an edited entry. */
+function requestOf(stored: StoredDraft, edited?: Voucher | Ledger): ChangeRequest {
+  const { draft, entryDate } = stored;
+  const { company, operation } = draft;
+  const targetId = draft.targetId ?? "";
+  const date = entryDate === null ? {} : { date: entryDate };
+  const after = edited ?? draft.after;
+  if (draft.target === "voucher") {
+    if (operation === "delete") {
+      return { target: "voucher", operation, company, targetId, ...date };
+    }
+    const voucher = VoucherSchema.parse(after);
+    return operation === "create"
+      ? { target: "voucher", operation, company, after: voucher }
+      : { target: "voucher", operation, company, targetId, ...date, after: voucher };
+  }
+  if (operation === "delete") return { target: "ledger", operation, company, targetId };
+  const ledger = LedgerSchema.parse(after);
+  return operation === "create"
+    ? { target: "ledger", operation, company, after: ledger }
+    : { target: "ledger", operation, company, targetId, after: ledger };
+}
+
+/** Whether `request` asks again for what an unfinished draft already holds. */
+function sameRequest(draft: Draft, request: ChangeRequest): boolean {
+  if (
+    draft.company !== request.company ||
+    draft.target !== request.target ||
+    draft.operation !== request.operation
+  ) {
+    return false;
+  }
+  if (request.operation !== "create" && draft.targetId) {
+    if (loose(draft.targetId) !== loose(request.targetId)) return false;
+  }
+  if (request.operation === "delete" || draft.after === null) return true;
+  if (draft.target === "voucher" && request.target === "voucher") {
+    const a = draft.after;
+    const b = request.after;
+    return (
+      a.date === b.date &&
+      (a.narration ?? "") === (b.narration ?? "") &&
+      (a.reference ?? "") === (b.reference ?? "") &&
+      signature(a.lines) === signature(b.lines)
+    );
+  }
+  if (draft.target === "ledger" && request.target === "ledger") {
+    return loose(draft.after.name) === loose(request.after.name);
+  }
+  return false;
+}

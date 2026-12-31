@@ -1,19 +1,20 @@
-import { join } from "node:path";
+/**
+ * Entry point. `serve` (the default) is the background process; `mcp` is the bridge for AI apps
+ * that start a program. Nothing may be printed on the bridge's path: its stdout is the protocol.
+ */
+import { parseArgs } from "./args.ts";
+import { createMcpRoutes } from "./mcp/index.ts";
+import { runBridge } from "./mcp/bridge.ts";
+import { serve } from "./serve.ts";
 
-import { createApp } from "./app.ts";
-import { embeddedWebFiles, loadWebFiles } from "./web.ts";
+const command = parseArgs(process.argv.slice(2));
 
-const PORT = 47800;
-
-// In the EXE the built web page is embedded (see scripts/build-exe.ts).
-const webFiles = Bun.isStandaloneExecutable
-  ? embeddedWebFiles(Bun.embeddedFiles)
-  : loadWebFiles(join(import.meta.dir, "../../web/dist"));
-
-const server = Bun.serve({
-  hostname: "127.0.0.1",
-  port: PORT,
-  fetch: createApp(webFiles).fetch,
-});
-
-console.log(`Open Tally MCP is running at http://127.0.0.1:${server.port}`);
+if (command.name === "mcp") {
+  await runBridge();
+  process.exit(0);
+} else if (command.name === "serve") {
+  await serve({ background: command.background, mcpRoutes: createMcpRoutes });
+} else {
+  console.error(command.message);
+  process.exit(2);
+}

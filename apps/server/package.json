@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/main.ts",
+    "dev": "OTM_DEV_ORIGIN=http://127.0.0.1:5173 bun --watch src/main.ts --background",
     "db:generate": "bun --bun drizzle-kit generate && bun scripts/embed-migrations.ts"
   },
   "dependencies": {
