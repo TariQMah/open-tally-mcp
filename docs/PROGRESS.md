@@ -17,8 +17,8 @@ Work is committed locally in small steps as it progresses. Nothing is pushed.
 
 ## Wave 1
 
-Scaffold: reviewed on 1 January 2027. All four checks pass (47 tests). Two additions to the shared types were
-requested: a draft `revision`, so an approval applies only to what the user saw, and the web page login contract.
+Scaffold: reviewed on 1 January 2027. All four checks pass (49 tests). Two additions to the shared types were
+made after review: a draft `revision`, so an approval applies only to what the user saw, and the web page login contract.
 
 Tally client: still being built, not reviewed.
 
