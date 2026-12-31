@@ -35,6 +35,12 @@ const lines = (...parts: (string | false | undefined)[]): string =>
 
 const span = (range: DateRange): string => `${showDate(range.from)} to ${showDate(range.to)}`;
 
+/** Said first when Tally was too slow to read everything, so partial totals are not taken as whole. */
+function partial(covered: DateRange | null): string {
+  const read = covered ? `only ${span(covered)} was read` : "nothing could be read";
+  return `PARTIAL RESULT: Tally was slow and ${read}. Ask for a shorter period to see the rest.`;
+}
+
 const tallyStatus: Tool = {
   name: "tally_status",
   title: "Tally status",
@@ -216,8 +222,8 @@ const getReport: Tool = {
   name: "get_report",
   title: "Accounting report",
   description:
-    "Trial balance, profit and loss, or balance sheet for a period, with totals already " +
-    'calculated. Example: {"report": "profit_and_loss", "period": "last FY"}.',
+    "Trial balance, profit and loss, balance sheet or stock summary for a period, with totals " +
+    'already calculated. Example: {"report": "profit_and_loss", "period": "last FY"}.',
   write: false,
   annotations: readOnly,
   properties: {
@@ -237,11 +243,31 @@ const getReport: Tool = {
     if (report === undefined) {
       throw new ToolError('Give "report", for example "trial_balance" or "profit_and_loss".');
     }
-    if (report === "stock_summary") return "The stock summary is not available yet.";
     const range = args.range(call.today);
     const page = args.page();
     const company = (await findCompany(call, args.text("company"))).name;
     const of = `of ${call.shown.text(company)}, ${span(range)}`;
+
+    if (report === "stock_summary") {
+      const stock = await call.tally.stockSummary(company, range);
+      if (stock.lines.length === 0) return `There is no stock to show ${of}.`;
+      const { rows, footer } = paginate(stock.lines, page, "lines");
+      return lines(
+        `Closing stock ${of}, as at ${showDate(range.to)}. Total value ${rupees(stock.totalPaise)}.`,
+        ...rows.map((line) =>
+          [
+            call.shown.text(line.name),
+            line.quantity && `quantity ${call.shown.clean(line.quantity)}`,
+            line.rate && `rate ${call.shown.clean(line.rate)}`,
+            `value ${rupees(line.valuePaise)}`,
+          ]
+            .filter(Boolean)
+            .join(" | "),
+        ),
+        footer,
+        DATA_NOTE,
+      );
+    }
 
     if (report === "trial_balance") {
       const tb = await call.tally.trialBalance(company, range);
@@ -303,6 +329,10 @@ const getLedgerStatement: Tool = {
     const { shown } = call;
     const { rows, footer } = paginate(s.entries, page, "transactions");
     return lines(
+      !s.complete && partial(s.covered),
+      !s.complete &&
+        s.covered !== null &&
+        `The closing balance and totals below are only up to ${showDate(s.covered.to)}.`,
       `Statement of ${shown.text(s.ledger)}, ${span(range)}. ${s.entries.length} transactions.`,
       `Opening balance ${amount(s.opening)}. Total debit ${rupees(s.totalDebitPaise)}. ` +
         `Total credit ${rupees(s.totalCreditPaise)}. Closing balance ${amount(s.closing)}.`,
@@ -475,6 +505,7 @@ const searchVouchers: Tool = {
     const { shown } = call;
     if (found.total === 0) {
       return lines(
+        !found.complete && partial(found.covered),
         `No entries found in ${shown.text(name)}, ${span(range)}, with these filters.`,
         company.lastEntry !== "" &&
           `The newest entry in this company is dated ${showDate(company.lastEntry)}.`,
@@ -494,6 +525,7 @@ const searchVouchers: Tool = {
     }
     const { rows, footer } = paginate(found.vouchers, page, "entries");
     return lines(
+      !found.complete && partial(found.covered),
       `${found.total} entries in ${shown.text(name)}, ${span(range)}, oldest first. ` +
         `Their totals add up to ${rupees(total)}.`,
       ledger !== undefined &&
@@ -587,6 +619,14 @@ const getVoucher: Tool = {
     });
     const matches = found.vouchers.filter((v) => v.voucherNumber === number);
     const [only, second] = matches;
+    if (!found.complete && (!only || !second)) {
+      // Another entry with this number could be in the part not read.
+      return lines(
+        partial(found.covered),
+        ...matches.map((v) => voucherRow(call, v)),
+        matches.length > 0 && DATA_NOTE,
+      );
+    }
     if (!only) {
       throw new ToolError(
         `No voucher number "${number}" from ${span(period)}. Give "period", or use search_vouchers.`,

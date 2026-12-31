@@ -161,7 +161,12 @@ describe("reading", () => {
     expect(tb).toContain("Total debit ₹1,02,000.00; total credit ₹1,02,000.00");
     expect(await ok("get_report", { report: "p&l" })).toContain("Nett Profit");
     expect(await ok("get_report", { report: "balance_sheet" })).toContain("Balance sheet of");
-    expect(await ok("get_report", { report: "stock_summary" })).toContain("not available yet");
+    expect(await ok("get_report", { report: "stock_summary" })).toContain("no stock");
+    t.fake.stock = [{ name: "Paint", quantity: "10 Ltr", rate: "250.00/Ltr", value: 2_500_00 }];
+    const stock = await ok("get_report", { report: "stock_summary" });
+    expect(stock).toContain("Total value ₹2,500.00");
+    expect(stock).toContain('"Paint" | quantity 10 Ltr');
+    t.fake.stock = [];
     expect(await fails("get_report", { report: "gst" })).toContain("trial_balance");
   });
 
@@ -194,6 +199,32 @@ describe("reading", () => {
     expect(await ok("search_vouchers", { period: "last FY" })).toContain("No entries found");
     expect(await fails("search_vouchers", { ledgr: "Rent" })).toContain('Did you mean "ledger"');
     expect(await fails("search_vouchers", { from: "1 April" })).toContain("has no year");
+  });
+
+  test("a read that Tally did not finish is never shown as whole", async () => {
+    const real = t.ctx.tally;
+    const covered = { from: "2026-04-01", to: "2026-04-30" };
+    const cut = { complete: false, covered, stoppedBy: "deadline" as const };
+    t.ctx.tally = () => {
+      const tally = real();
+      const search = tally.searchVouchers.bind(tally);
+      const statement = tally.ledgerStatement.bind(tally);
+      tally.searchVouchers = async (...args) => ({ ...(await search(...args)), ...cut });
+      tally.ledgerStatement = async (...args) => ({ ...(await statement(...args)), ...cut });
+      return tally;
+    };
+    try {
+      for (const text of [
+        await ok("search_vouchers"),
+        await ok("get_ledger_statement", { ledger: "Cash" }),
+        await ok("get_voucher", { voucher_number: "99" }),
+      ]) {
+        expect(text).toStartWith("PARTIAL RESULT");
+        expect(text).toContain("1-Apr-2026 to 30-Apr-2026");
+      }
+    } finally {
+      t.ctx.tally = real;
+    }
   });
 
   test("one voucher, by id or number", async () => {

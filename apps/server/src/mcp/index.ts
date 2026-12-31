@@ -33,6 +33,7 @@ const NEXT: Partial<Record<TallyErrorCode, string>> = {
   not_found: " Use find_master or search_vouchers to find it.",
   changed: " Read the entry again, then retry.",
   invalid: " Correct the input and try again.",
+  busy: " Wait a moment, then try again.",
 };
 
 /** Listing tools must not wait long for Tally. */

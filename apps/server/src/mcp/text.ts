@@ -98,5 +98,5 @@ export function paginate<T>(
   if (pages === 1) return { rows, footer: "" };
   const range = `Showing ${what} ${start + 1} to ${start + rows.length} of ${items.length}.`;
   const more = page < pages ? ` Ask for page ${page + 1} to see more.` : " This is the last page.";
-  return { rows, footer: `${range}${more} Totals cover all ${items.length}.` };
+  return { rows, footer: `${range}${more} Totals cover all ${items.length} found.` };
 }

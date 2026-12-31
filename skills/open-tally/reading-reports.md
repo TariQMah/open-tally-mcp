@@ -5,6 +5,7 @@
 | Profit or loss, income, expenses     | `get_report` with `profit_and_loss` |
 | What we own and owe                  | `get_report` with `balance_sheet`   |
 | All ledger balances                  | `get_report` with `trial_balance`   |
+| Closing stock and its value          | `get_report` with `stock_summary`   |
 | One ledger's balance or transactions | `get_ledger_statement`              |
 | Who owes us, whom we owe             | `get_outstanding`                   |
 | Find entries                         | `search_vouchers`                   |
