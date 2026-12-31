@@ -6,6 +6,7 @@
 import { dirname, join } from "node:path";
 
 import { PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
+import { z } from "zod";
 
 import { readConnection } from "../connection.ts";
 
@@ -32,8 +33,9 @@ interface Message {
   result?: Record<string, unknown>;
 }
 
-/** Set for the short-lived go-between that starts the background process. */
+/** Set for the short-lived go-between: the command it must start, as a JSON array. */
 const LAUNCH_ENV = "OTM_LAUNCH";
+const CommandSchema = z.array(z.string()).min(1);
 
 /** This program, from the EXE or from source, with one argument. */
 function ownCommand(argument: string): string[] {
@@ -44,7 +46,7 @@ function ownCommand(argument: string): string[] {
 
 function spawnDetached(command: string[], env: Record<string, string | undefined>): void {
   Bun.spawn(command, {
-    cwd: dirname(process.execPath),
+    cwd: dirname(command[0]!),
     env,
     stdin: "ignore",
     stdout: "ignore",
@@ -55,23 +57,28 @@ function spawnDetached(command: string[], env: Record<string, string | undefined
 }
 
 /**
- * Starts the background process through a go-between that exits at once. AI apps may end the whole
- * process tree of the program they started. Detaching is not enough on Windows, where the tree
- * follows parent process ids; with the go-between gone, the chain from here to the app is broken.
+ * Starts a program through a go-between that exits at once. AI apps may end the whole process tree
+ * of the program they started. Detaching is not enough on Windows, where the tree follows parent
+ * process ids; with the go-between gone, the chain from here to the program is broken.
  *
- * A Windows job object that kills on close and allows no silent breakaway still ends the app.
+ * A Windows job object that kills on close and allows no silent breakaway still ends it.
  */
-export function startBackground(goBetween: string[] = ownCommand("mcp")): void {
-  spawnDetached(goBetween, { ...process.env, [LAUNCH_ENV]: "1" });
+export function spawnOutsideTree(command: string[], goBetween: string[] = ownCommand("mcp")): void {
+  spawnDetached(goBetween, { ...process.env, [LAUNCH_ENV]: JSON.stringify(command) });
 }
 
-/** True when this process is the go-between: it has started the app and must now exit. */
-export function launchIfAsked(app: string[] = ownCommand(BACKGROUND_FLAG)): boolean {
-  if (!process.env[LAUNCH_ENV]) return false;
+/** True when this process is the go-between: it has started the program and must now exit. */
+export function launchIfAsked(): boolean {
+  const asked = process.env[LAUNCH_ENV];
+  if (!asked) return false;
   const env = { ...process.env };
   delete env[LAUNCH_ENV];
-  spawnDetached(app, env);
+  spawnDetached(CommandSchema.parse(JSON.parse(asked)), env);
   return true;
+}
+
+function startBackground(): void {
+  spawnOutsideTree(ownCommand(BACKGROUND_FLAG));
 }
 
 /** Header values must be plain ASCII; the protocol wraps anything else like this. */
@@ -93,7 +100,7 @@ export async function runBridge(options: BridgeOptions = {}): Promise<void> {
   const input = options.input ?? Bun.stdin.stream();
   const write = options.write ?? ((line: string) => void process.stdout.write(line));
   const connection = options.connection ?? (() => readConnection());
-  const start = options.start ?? (() => startBackground());
+  const start = options.start ?? startBackground;
   const startTimeoutMs = options.startTimeoutMs ?? 20_000;
 
   let protocolVersion: string | undefined;
