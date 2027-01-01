@@ -193,6 +193,30 @@ describe("reading", () => {
     expect(text).toContain("214 days overdue");
   });
 
+  test("outstanding names the largest parties first, also past the part of the list shown", async () => {
+    const before = t.fake.ledgers.length;
+    // Party 60 owes the most and comes last by name and in Tally's order.
+    for (let i = 1; i <= 60; i++) {
+      const name = `Party ${String(i).padStart(2, "0")}`;
+      t.fake.addLedger(name, "Sundry Debtors");
+      t.fake.addVoucher({
+        date: "2026-06-01",
+        lines: [
+          { ledger: name, amount: -i * 10_000_00 },
+          { ledger: "Sales", amount: i * 10_000_00 },
+        ],
+      });
+    }
+    const text = await ok("get_outstanding", { kind: "receivable" });
+    expect(text).toContain('1. "Party 60": ₹6,00,000.00');
+    expect(text).toContain('2. "Party 59": ₹5,90,000.00');
+    expect(text).not.toContain('11. "');
+    expect(text.split("Not held against any bill, largest first:")[1]).toStartWith(
+      '\n"Party 60": ₹6,00,000.00',
+    );
+    t.fake.ledgers.length = before;
+  });
+
   test("search gives whole totals on every page", async () => {
     for (let i = 0; i < 60; i++) {
       t.fake.addVoucher({

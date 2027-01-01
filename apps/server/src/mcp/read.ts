@@ -365,6 +365,8 @@ const getLedgerStatement: Tool = {
   },
 };
 
+const LARGEST_PARTIES = 10;
+
 const getOutstanding: Tool = {
   name: "get_outstanding",
   title: "Outstanding bills",
@@ -410,6 +412,17 @@ const getOutstanding: Tool = {
     const other = unbilled.reduce((sum, u) => sum + u.amountPaise, 0);
     const { shown } = call;
     const { rows, footer } = paginate(bills, page, "bills");
+    // Largest first, as only the first of a long list are shown.
+    unbilled.sort((a, b) => b.amountPaise - a.amountPaise || a.party.localeCompare(b.party));
+    const nets = new Map<string, number>();
+    for (const u of unbilled) nets.set(u.party, u.amountPaise);
+    for (const b of bills) {
+      nets.set(b.party, (nets.get(b.party) ?? 0) + (b.side === sign ? 1 : -1) * b.amountPaise);
+    }
+    const largest = [...nets]
+      .filter(([, net]) => net > 0)
+      .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, LARGEST_PARTIES);
     const title = kind === "receivable" ? "To be received" : "To be paid";
     return lines(
       `${title} by ${shown.text(company)} as at ${showDate(asOf)}` +
@@ -421,6 +434,13 @@ const getOutstanding: Tool = {
         `31-60 ${rupees(buckets.days31to60)}; 61-90 ${rupees(buckets.days61to90)}; ` +
         `over 90 ${rupees(buckets.over90)}.`,
       "A negative net means more was advanced or credited than is due.",
+      page === 1 &&
+        party === undefined &&
+        largest.length > 0 &&
+        `Largest parties by net total (bills and not held against any bill, of ${nets.size} parties):`,
+      ...(page === 1 && party === undefined ? largest : []).map(
+        ([name, net], i) => `${i + 1}. ${shown.text(name)}: ${rupees(net)}`,
+      ),
       ...rows.map((b) =>
         [
           shown.text(b.party),
@@ -434,7 +454,7 @@ const getOutstanding: Tool = {
         ].join(" | "),
       ),
       footer,
-      page === 1 && unbilled.length > 0 && "Not held against any bill:",
+      page === 1 && unbilled.length > 0 && "Not held against any bill, largest first:",
       ...(page === 1 ? unbilled.slice(0, 50) : []).map(
         (u) => `${shown.text(u.party)}: ${rupees(u.amountPaise)}`,
       ),
