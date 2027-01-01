@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { logOutcomeLabel, logOutcomeTone } from "../src/lib/format.ts";
+import { logDecision, logOutcomeLabel, logOutcomeTone } from "../src/lib/format.ts";
 import { useCompaniesStore } from "../src/stores/companies.ts";
 import { useLogStore } from "../src/stores/log.ts";
 import { useSessionStore } from "../src/stores/session.ts";
@@ -97,5 +97,19 @@ describe("notes, settings and log", () => {
       "Not saved",
     ]);
     expect([first!, second!].map(logOutcomeTone)).toEqual(["unknown", "posted"]);
+  });
+
+  test("shows a rejected record as such, and can filter for it", async () => {
+    const api = freshApp();
+    api.state.log[0] = { ...api.state.log[0]!, outcome: "rejected", approvedBy: null };
+    const store = useLogStore();
+    store.filters.outcome = "rejected";
+    await store.load();
+    expect(store.entries!.map((e) => e.id)).toEqual(["l1"]);
+    const [entry] = store.entries!;
+    expect([logOutcomeLabel(entry!), logDecision(entry!)]).toEqual([
+      "Rejected",
+      "Rejected in the web page",
+    ]);
   });
 });

@@ -546,7 +546,10 @@ export class Changes implements ChangeService {
     const now = this.#require(id).draft.status;
     // Takes effect at once, even while another draft is being posted.
     if (now === "draft") {
-      this.deps.drafts.move(id, "draft", "rejected", { result: result(false, message) });
+      if (this.deps.drafts.move(id, "draft", "rejected", { result: result(false, message) })) {
+        const logged = `Nothing was sent to Tally. ${message}`;
+        this.deps.log.record(this.#require(id), "rejected", logged);
+      }
       return this.#require(id).draft;
     }
     if (now !== "unknown") throw new ChangeError(409, `This draft is already ${now}.`);
@@ -564,7 +567,16 @@ export class Changes implements ChangeService {
             : finding.message,
         );
       }
-      return this.#finish(id, "unknown", "failed", result(false, `${message} It is not in Tally.`));
+      const draft = this.#finish(
+        id,
+        "unknown",
+        "failed",
+        result(false, `${message} It is not in Tally.`),
+      );
+      // Logged as the user's decision, not as a failure.
+      const logged = `Tally does not have this entry. ${message}`;
+      this.deps.log.record(this.#require(id), "rejected", logged);
+      return draft;
     });
   }
 

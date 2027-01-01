@@ -19,7 +19,8 @@ export const LogEntrySchema = z.object({
   mode: ModeSchema,
   /** Who approved it in the web page; `null` in Direct Write. */
   approvedBy: z.string().nullable(),
-  outcome: z.enum(["posted", "failed", "unknown"]),
+  /** `rejected`: the user turned it down, and it is not in Tally. */
+  outcome: z.enum(["posted", "failed", "unknown", "rejected"]),
   message: z.string(),
   /** Posted, but Tally saved it differently from what was asked: the user should check it. */
   savedDifferently: z.boolean(),

@@ -122,8 +122,15 @@ export const LOG_OUTCOME_LABELS: Record<LogEntry["outcome"], string> = {
   posted: "Saved in Tally",
   failed: "Not saved",
   unknown: "Not confirmed",
+  rejected: "Rejected",
 };
 export const logOutcomeLabel = (entry: LogEntry): string =>
   entry.savedDifferently ? "Saved, check in Tally" : LOG_OUTCOME_LABELS[entry.outcome];
 export const logOutcomeTone = (entry: LogEntry): string =>
   entry.savedDifferently ? "unknown" : entry.outcome;
+/** Who allowed it, or turned it down. */
+export function logDecision(entry: LogEntry): string {
+  if (entry.outcome === "rejected") return "Rejected in the web page";
+  if (entry.approvedBy) return `Approved by ${entry.approvedBy}`;
+  return entry.outcome === "posted" ? "Posted without approval" : "Without approval";
+}

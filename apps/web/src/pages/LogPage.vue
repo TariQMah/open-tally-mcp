@@ -20,6 +20,7 @@ import {
   formatDate,
   formatDateTime,
   LOG_OUTCOME_LABELS,
+  logDecision,
   logOutcomeLabel,
   logOutcomeTone,
   MODE_LABELS,
@@ -131,7 +132,10 @@ useLayer({ actions: logActions });
 <template>
   <q-page ref="page" class="page">
     <h1>Log</h1>
-    <p>Every entry an AI app added, changed or deleted, with what it was before and after.</p>
+    <p>
+      Every entry an AI app added, changed or deleted, with what it was before and after. Entries
+      you rejected are listed too; nothing was saved in Tally for those.
+    </p>
 
     <form class="filters" aria-label="Filter the log" @submit.prevent>
       <q-select
@@ -220,9 +224,7 @@ useLayer({ actions: logActions });
             </h2>
             <div>{{ entry.message }}</div>
             <div class="meta">
-              {{ entry.company }} · Asked by {{ entry.originClient }} ·
-              {{ entry.approvedBy ? `Approved by ${entry.approvedBy}` : "Posted without approval" }}
-              ·
+              {{ entry.company }} · Asked by {{ entry.originClient }} · {{ logDecision(entry) }} ·
               {{ MODE_LABELS[entry.mode] }}
             </div>
           </div>

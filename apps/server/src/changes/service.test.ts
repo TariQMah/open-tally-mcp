@@ -824,3 +824,34 @@ describe("the mode is switched while Tally is still being asked", () => {
     expect(imports(h.fake)).toBe(1);
   });
 });
+
+test("a rejected entry is in the log, with who asked and why, and nothing is sent", async () => {
+  const first = await pending();
+  const second = await pending(create({ date: "2026-04-03" }));
+  await h.core.changes.reject(first.id, "Wrong ledger");
+  await h.core.changes.reject(second.id);
+  expect(imports(h.fake)).toBe(0);
+
+  const entries = h.core.log.list({ limit: 50, offset: 0, outcome: "rejected" }).entries;
+  expect(entries.find((e) => e.draftId === first.id)).toMatchObject({
+    outcome: "rejected",
+    message: "Nothing was sent to Tally. Rejected: Wrong ledger",
+    originClient: "Test app",
+    approvedBy: null,
+    operation: "create",
+    savedDifferently: false,
+    after: first.after,
+  });
+  expect(entries.find((e) => e.draftId === second.id)?.message).toBe(
+    "Nothing was sent to Tally. Rejected by the user.",
+  );
+
+  // Kept and deleted like any other record.
+  h.core.log.cleanUp(30, Date.now() + 29 * 24 * 60 * 60 * 1000);
+  expect(logged()).toHaveLength(2);
+  const [one] = logged();
+  h.core.log.delete({ ids: [one!.id] });
+  expect(h.core.changes.getDraft(one!.draftId!)).toBeNull();
+  h.core.log.cleanUp(30, Date.now() + 31 * 24 * 60 * 60 * 1000);
+  expect(logged()).toEqual([]);
+});
