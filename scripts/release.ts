@@ -20,7 +20,13 @@ import { EXE_NAME, PRODUCT_NAME, RELEASE_BUILD } from "../apps/server/src/update
 import { inspect, refusal, signedBy, type PackageFile } from "../apps/server/src/update/verify.ts";
 import { version } from "../package.json";
 import server from "../apps/server/package.json";
-import { ownFeed, ReleaseConfigSchema, releaseNotes, signParams } from "./release-lib.ts";
+import {
+  ownFeed,
+  packTitle,
+  ReleaseConfigSchema,
+  releaseNotes,
+  signParams,
+} from "./release-lib.ts";
 
 const REPO = "madrecha/open-tally-mcp";
 const WORKFLOW = "release.yml";
@@ -201,7 +207,7 @@ await run([
   "--mainExe",
   EXE_NAME,
   "--packTitle",
-  PRODUCT_NAME,
+  packTitle(info.appId),
   "--packAuthors",
   PUBLISHER,
   // The installer, the updater and the entry under Installed apps.

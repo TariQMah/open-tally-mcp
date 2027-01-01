@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 
-import { ownFeed, ReleaseConfigSchema, releaseNotes, signParams } from "./release-lib.ts";
+import {
+  ownFeed,
+  packTitle,
+  ReleaseConfigSchema,
+  releaseNotes,
+  signParams,
+} from "./release-lib.ts";
 
 test("the certificate is chosen by thumbprint, else by subject", () => {
   const thumbprint = "aa bb cc dd ee ff 00 11 22 33 44 55 66 77 88 99 aa bb cc dd";
@@ -27,4 +33,9 @@ test("release notes come from the changelog", () => {
   expect(releaseNotes(log, "1.1.0")).toBe("- New.");
   expect(releaseNotes(log, "1.0.0")).toBe("- First.");
   expect(releaseNotes(log, "1.0")).toBeNull();
+});
+
+test("a test build does not take the real installation's title", () => {
+  expect(packTitle("Madrecha.OpenTallyMCP")).toBe("Open Tally MCP");
+  expect(packTitle("OTM-Trial-2")).toBe("OTM-Trial-2");
 });

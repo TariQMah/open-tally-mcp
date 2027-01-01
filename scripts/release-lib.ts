@@ -1,6 +1,8 @@
 /** The parts of the release command that decide things, apart so that they can be tested. */
 import { z } from "zod";
 
+import { PRODUCT_NAME, RELEASE_BUILD } from "../apps/server/src/update/build.ts";
+
 /** `.local/release.json` on the signing PC. It is never committed. */
 export const ReleaseConfigSchema = z
   .strictObject({
@@ -23,6 +25,14 @@ export const ReleaseConfigSchema = z
     message: "Give certificateThumbprint or certificateSubject.",
   });
 export type ReleaseConfig = z.infer<typeof ReleaseConfigSchema>;
+
+/**
+ * Names the Start menu shortcut and the uninstall entry. A test build gets its app id instead, so
+ * that installing or removing it leaves the shortcut of a real installation alone.
+ */
+export function packTitle(appId: string): string {
+  return appId === RELEASE_BUILD.appId ? PRODUCT_NAME : appId;
+}
 
 /** What `signtool sign` is given, apart from the files. */
 export function signParams(config: ReleaseConfig): string {
