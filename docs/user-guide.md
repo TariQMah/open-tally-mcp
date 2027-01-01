@@ -49,7 +49,11 @@ you got the installer from this project's own release page on GitHub. Released i
 warnings have not been tried yet.)*
 
 The page opens only through the program. If it says **Please open this page again from the app**, close the tab and
-start **Open Tally MCP** from the Start menu.
+start **Open Tally MCP** from the Start menu, or click its icon near the clock.
+
+**Each time the program starts, the page is signed out**, for example after an update, after **Quit**, or when you
+restart the computer. This is for safety. Open the page again in the same way. Save what you are typing before you
+restart the program.
 
 ## The icon near the clock
 
@@ -60,12 +64,13 @@ the clock. *(Dragging it has not been tried yet.)*
 
 - **Red dot:** an entry waits for your approval, or an entry was not finished. The icon itself shows no number.
 - **Hold the mouse over it** to read how many, and whether **Tally is not connected**.
-- **Click** it to open the page: **Approvals** if something is waiting or unfinished, otherwise **Home**.
-- **Right-click** for **Open**, **Entries waiting (2)** (when there are any), **Check for updates** and **Quit**.
+- **Click** it to open the page: **Approvals** if an entry is waiting or not finished, otherwise **Home**.
+- **Right-click** for **Open**, **Entries waiting (2)**, **1 entry was not finished** (each only when there are
+  any), **Check for updates** and **Quit**.
 
 *(A real mouse click and keyboard use of the icon have not been tried yet.)*
 
-On the web page, the number beside **Approvals** in the menu counts waiting and unfinished entries together.
+On the web page, the number beside **Approvals** in the menu counts waiting entries and entries not finished together.
 
 ## Connect your AI app
 
@@ -136,7 +141,11 @@ The **History** tab shows what you approved or rejected.
 
 On **Settings > Approval PIN**, enter a PIN of 4 to 8 digits twice and press **Set PIN**. It is then asked to approve
 entries, to delete log records, and to loosen a protection (for example, turning on Direct Write). Rejecting does not
-ask for it. Five wrong tries lock it for 15 minutes.
+ask for it. Five wrong tries lock it for 15 minutes. Each further five wrong tries double the wait, up to 24 hours.
+
+**The PIN does not protect company notes.** Anyone who can use the page can add, change, accept or delete a note
+without it. AI apps are given the accepted notes in every chat, so look through them on **Companies** from time to
+time.
 
 **Write the PIN down safely.** The app has no way to reset a forgotten PIN.
 
@@ -147,10 +156,18 @@ with **Add note**. An AI app can also suggest one; it is used only after you pre
 
 ## The log and backups
 
-**Log** lists the additions, changes and deletions that were saved in Tally, or tried, each with its result:
-**Saved in Tally**, **Not saved**, **Not confirmed** or **Saved, check in Tally**. Press **Details** to see before and
-after. You can filter by company, action, result and date, and search. Rejected entries are not in the log; see
-**History** on Approvals.
+**Log** lists the additions, changes and deletions that were saved in Tally or tried, and those you rejected. Each has
+its result:
+
+| Result | Meaning |
+|---|---|
+| **Saved in Tally** | It is in Tally. |
+| **Saved, check in Tally** | It is in Tally, but Tally saved something differently from what was asked. Look at it there. |
+| **Not saved** | It is not in Tally. The record says why. |
+| **Not finished** | It is not known whether it is in Tally. See [An entry is not finished](#an-entry-is-not-finished). |
+| **Rejected** | You turned it down. It was not saved in Tally. The record shows your reason, if you gave one, and which AI app asked. |
+
+Press **Details** to see before and after. You can filter by company, action, result and date, and search.
 
 - Records are deleted after **180 days**, unless you choose 30 days, 90 days or **Always (never delete)**.
 - You can delete records by hand under **Clean up the log**. This changes nothing in Tally and cannot be undone.
@@ -181,15 +198,13 @@ GitHub has not been tried yet.)*
 
 On **Settings > Updates**:
 
-- **Check for updates** looks now. **Install and restart** installs a version that was found.
+- **Check for updates** looks now. **Install and restart** installs a version that was found. The page then signs
+  out: open it again from the Start menu or the icon. After that it says which version you now have.
 - **Install updates by itself** (on at the start) waits until nothing is being saved in Tally and no form is being
   filled in.
 - **Start when I sign in to Windows** (on at the start).
 
-**Check for updates** on the icon's menu only opens this page; press the button there.
-
-If a message says to choose **Update now**, press **Install and restart**. If that button is not shown, press **Check
-for updates**.
+**Check for updates** on the icon's menu opens this page and starts the check.
 
 ## Quit, and starting again
 
@@ -218,10 +233,10 @@ Your settings and log stay in `%LOCALAPPDATA%\OpenTallyMCP`. Delete that folder 
 4. If Tally uses another port or computer, change it under **Settings > Advanced: where Tally is**.
 5. If Tally has stopped responding, restart it. Asking for many years at once can keep Tally busy for minutes.
 
-### An entry's result is unknown
+### An entry is not finished
 
-Shown as **Check in Tally**, or under **Not finished: please look at these**. Tally stopped answering while saving, so
-the entry may or may not be there. **Do not enter it again.**
+Shown as **Not finished**. On Approvals these are under **Not finished: check in Tally**. Tally stopped answering while
+saving, so the entry may or may not be there. **Do not enter it again.**
 
 1. Make sure Tally is open and answering.
 2. On **Approvals**, open the entry and press **Check Tally and finish**. Tally is looked at first, so the entry is not
