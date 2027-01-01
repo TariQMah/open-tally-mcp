@@ -88,6 +88,13 @@ const OPEN_OR_POSTED: readonly DraftStatus[] = ["draft", "approved", "posting", 
 const QUIET_MS = 5 * 60_000;
 const MAX_QUIET_MS = 60 * 60_000;
 
+/** The mode was changed while a change was being prepared, and nothing was sent. */
+class ModeChanged extends Error {
+  constructor(readonly mode: "read_only" | "approval") {
+    super("The mode was changed.");
+  }
+}
+
 export class Changes implements ChangeService {
   #tail: Promise<unknown> = Promise.resolve();
   #quietUntil = 0;
@@ -287,7 +294,7 @@ export class Changes implements ChangeService {
   }
 
   /** Sends an approved draft, or one found to be absent after a lost reply. */
-  async #post(id: string): Promise<ChangeOutcome> {
+  async #post(id: string, byUser = false): Promise<ChangeOutcome> {
     const { drafts } = this.deps;
     let stored = drafts.require(id);
     const from = stored.draft.status;
@@ -318,12 +325,42 @@ export class Changes implements ChangeService {
         const draft = this.#finish(id, "posting", "failed", result(false, problem));
         return { status: "failed", draft, message: problem };
       }
+      // Tally can take a while to answer, and the user may change the mode meanwhile.
+      const approved = byUser || stored.approvedBy !== null;
+      connection.transport.writeGuard = () => {
+        const now = resolveMode(this.deps.settings(), stored.draft.company);
+        if (now === "read_only") throw new ModeChanged(now);
+        if (now === "approval" && !approved) throw new ModeChanged(now);
+      };
       const written = await this.#write(connection, stored);
       const draft = this.#finish(id, "posting", "posted", written);
       return { status: "posted", draft, result: written };
     } catch (failure) {
+      if (failure instanceof ModeChanged) return this.#stopped(id, failure.mode, from);
       return this.#afterFailure(id, failure, connection.transport.writes > sent, from);
+    } finally {
+      connection.transport.writeGuard = null;
     }
+  }
+
+  /** The mode no longer allows sending this. Nothing was sent. */
+  #stopped(
+    id: string,
+    mode: "read_only" | "approval",
+    from: "approved" | "unknown",
+  ): ChangeOutcome {
+    if (from === "unknown") {
+      const draft = this.#finish(id, "posting", "unknown", notThere());
+      return { status: "unknown", draft, message: mode === "read_only" ? READ_ONLY : NOT_THERE };
+    }
+    if (mode === "read_only") {
+      const draft = this.#finish(id, "posting", "failed", result(false, READ_ONLY));
+      return { status: "failed", draft, message: READ_ONLY };
+    }
+    // Direct Write was switched off: the change now waits for the user like any other.
+    this.deps.drafts.move(id, "posting", "draft", { mode });
+    const { draft } = this.deps.drafts.require(id);
+    return { status: "draft", draft, url: this.deps.draftUrl(id) };
   }
 
   async #afterFailure(
@@ -466,7 +503,7 @@ export class Changes implements ChangeService {
           throw new ChangeError(409, STALE);
         }
       }
-      await this.#post(id);
+      await this.#post(id, true);
       return this.#require(id).draft;
     });
   }

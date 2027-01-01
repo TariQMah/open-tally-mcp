@@ -32,6 +32,11 @@ export class TallyTransport {
   /** A request timed out, and Tally is probably still working on it. */
   #busy = false;
   #probeAfter = 0;
+  /**
+   * Asked at the last moment before the next write is posted, after any waiting. If it throws,
+   * nothing is sent. It is asked once: writes that tidy up after that one are not stopped.
+   */
+  writeGuard: (() => void) | null = null;
 
   constructor(options: TransportOptions = {}) {
     this.url = `http://${options.host ?? "127.0.0.1"}:${options.port ?? 9000}`;
@@ -47,6 +52,11 @@ export class TallyTransport {
     }
     const run = this.#tail.then(async () => {
       await this.#waitUntilFree();
+      if (options.write) {
+        this.writeGuard?.();
+        this.writeGuard = null;
+        this.sending();
+      }
       try {
         return await this.#post(xml, options);
       } catch (error) {
@@ -57,6 +67,9 @@ export class TallyTransport {
     this.#tail = run.catch(() => undefined);
     return run;
   }
+
+  /** A write is about to be posted. */
+  protected sending(): void {}
 
   /**
    * Tally carries on with a request after we stop waiting. Piling more on it keeps its window

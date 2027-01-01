@@ -24,7 +24,8 @@ export type DraftStatus = z.infer<typeof DraftStatusSchema>;
 const TRANSITIONS: Readonly<Record<DraftStatus, readonly DraftStatus[]>> = {
   draft: ["approved", "rejected", "failed"],
   approved: ["posting", "rejected", "failed"],
-  posting: ["posted", "failed", "unknown"],
+  // Back to `draft` when Direct Write is switched off before anything was sent.
+  posting: ["posted", "failed", "unknown", "draft"],
   unknown: ["posted", "failed", "posting"],
   posted: [],
   rejected: [],

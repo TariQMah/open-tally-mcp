@@ -12,14 +12,13 @@ import {
 const GONE: readonly TallyErrorCode[] = ["not_running", "wrong_port", "connection_lost"];
 
 export class CountingTransport extends TallyTransport {
-  /** Goes up whenever a write is handed to the transport: "was anything sent?". */
+  /** Goes up whenever a write is posted: "was anything sent?". */
   writes = 0;
 
   /** Whether Tally answered the last time it was asked; `null` before that. */
   answering: boolean | null = null;
 
   override send(xml: string, options: SendOptions = {}): Promise<string> {
-    if (options.write) this.writes++;
     const reply = super.send(xml, options);
     // Watches the reply without changing what the caller gets. A slow or busy Tally says nothing.
     void reply.then(
@@ -29,6 +28,10 @@ export class CountingTransport extends TallyTransport {
       },
     );
     return reply;
+  }
+
+  protected override sending(): void {
+    this.writes++;
   }
 }
 

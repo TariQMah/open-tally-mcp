@@ -766,3 +766,61 @@ test("names from Tally in a message are cleaned, quoted and kept short", async (
     `The ledger "Supplies ${"x".repeat(91)}…" already exists.`,
   );
 });
+
+describe("the mode is switched while Tally is still being asked", () => {
+  const set = (mode: "read_only" | "approval" | "direct") => void h.core.settings.update({ mode });
+
+  /** Switches just after the last look in Tally, which is right before the write. */
+  function switchBeforeWrite(mode: "read_only" | "approval"): void {
+    const respond = h.fake.respond.bind(h.fake);
+    h.fake.respond = (xml) => {
+      // Only the look for an earlier copy of this very request names it this way.
+      if (xml.includes("$RemoteGUID = ")) set(mode);
+      return respond(xml);
+    };
+  }
+
+  test("to Read Only: nothing is sent", async () => {
+    set("direct");
+    switchBeforeWrite("read_only");
+    const outcome = await submit(create());
+    expect(outcome.status).toBe("failed");
+    expect(imports(h.fake)).toBe(0);
+    expect(logged()[0]).toMatchObject({
+      outcome: "failed",
+      message: expect.stringContaining("Read Only"),
+    });
+  });
+
+  test("from Direct Write to approval: an entry nobody approved waits", async () => {
+    set("direct");
+    // A slow Tally, and the switch while the checks before posting are still running.
+    for (let i = 0; i < 20; i++) h.fake.faults.push({ on: "export", delayMs: 20 });
+    const running = submit(create());
+    while (h.core.drafts.withStatus("posting").length === 0) await Bun.sleep(5);
+    set("approval");
+    const outcome = await running;
+    expect(outcome.status).toBe("draft");
+    expect(draftOf(outcome)).toMatchObject({ status: "draft" });
+    expect(imports(h.fake)).toBe(0);
+    expect(logged()).toEqual([]);
+    h.fake.faults.length = 0;
+    expect((await approve(draftOf(outcome))).status).toBe("posted");
+    expect(imports(h.fake)).toBe(1);
+  });
+
+  test("an entry the user approved is not sent once the mode is Read Only", async () => {
+    const first = await pending();
+    switchBeforeWrite("read_only");
+    expect((await approve(first)).status).toBe("failed");
+    expect(imports(h.fake)).toBe(0);
+  });
+
+  test("approved by the user while in Direct Write, then switched to approval", async () => {
+    const draft = await pending();
+    set("direct");
+    switchBeforeWrite("approval");
+    expect((await approve(draft)).status).toBe("posted");
+    expect(imports(h.fake)).toBe(1);
+  });
+});
