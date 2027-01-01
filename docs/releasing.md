@@ -98,7 +98,7 @@ The first run of a newly unpacked .NET SDK adds its tools folder to the user's P
 - While an update starts, new changes are refused with a message to try again in a minute. Velopack's updater waits
   60 seconds for the app to end and then ends it, so it is only started once nothing is being sent.
 - If the icon's process is forced to end (Task Manager, for example), Windows
-  leaves a dead icon until
-  the pointer passes over it.
+  leaves a dead icon until the pointer
+  passes over it.
 - An AI app that ends a Windows job object with no silent breakaway would also end the app (`connect-notes.md`).
 - Each update check that ends in a refusal downloads the package again the next day.
