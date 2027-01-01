@@ -238,6 +238,8 @@ main:focus {
   font-size: var(--text-s);
 }
 summary {
+  /* Shows the small triangle, so that it looks like something to open. */
+  display: list-item;
   cursor: pointer;
   font-weight: 600;
   padding: var(--s1) 0;

@@ -101,7 +101,7 @@ watch(doing, async (now) => {
         The settings file as it was before is kept here: {{ outcome.backupPath }}
       </div>
     </MessageBox>
-    <p v-if="client.connected && client.restartHint" class="muted q-mt-sm">
+    <p v-if="client.connected && client.restartHint && !outcome" class="muted q-mt-sm">
       If {{ client.name }} does not see Tally: {{ client.restartHint }}
     </p>
 
