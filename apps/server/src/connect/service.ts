@@ -1,6 +1,7 @@
 /** The Connect buttons: who is connected, and adding or removing our one entry. */
 import type { ConnectActionResponse, ConnectClient, ConnectTestResponse } from "@otm/shared";
 
+import { SKILL_FILES } from "../mcp/skills.ts";
 import {
   AUTO_APPS,
   isObject,
@@ -13,6 +14,7 @@ import {
 import { systemEnv, type Command, type ConnectEnv } from "./env.ts";
 import { backUp, ConnectError, readDoc, writeDoc, type Doc } from "./files.ts";
 import { parseJsonc, removeProperty, setProperty } from "./jsonc.ts";
+import { installSkill, refreshSkill, removeSkill, type SkillFiles } from "./skill.ts";
 
 /** `repair`: our program at another path. `other`: an entry with our name that we did not write. */
 export type EntryState = "current" | "repair" | "disabled" | "other";
@@ -114,7 +116,10 @@ const isOurs = (entry: Entry): boolean => entry.state !== "other";
 export class Connect {
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(readonly env: ConnectEnv = systemEnv()) {}
+  constructor(
+    readonly env: ConnectEnv = systemEnv(),
+    private readonly skills: SkillFiles = SKILL_FILES,
+  ) {}
 
   list(): ConnectClient[] {
     return [
@@ -128,12 +133,57 @@ export class Connect {
     return look(this.env, this.autoApp(id)).entries[0];
   }
 
+  /** Adds our entry, and the guidance skill where the app has skills. */
   connect(id: string): Promise<ConnectActionResponse> {
-    return this.inTurn(() => this.add(this.autoApp(id)));
+    return this.inTurn(async () => {
+      const app = this.autoApp(id);
+      const done = await this.add(app);
+      return { ...done, message: done.message + this.addSkill(app) };
+    });
   }
 
   disconnect(id: string): Promise<ConnectActionResponse> {
-    return this.inTurn(() => this.remove(this.autoApp(id)));
+    return this.inTurn(async () => {
+      const app = this.autoApp(id);
+      const done = await this.remove(app);
+      return { ...done, message: done.message + this.dropSkill(app) };
+    });
+  }
+
+  /** Brings the skills we installed up to this version, after an update. */
+  refreshSkills(): void {
+    for (const app of AUTO_APPS) {
+      try {
+        if (app.skillDir) refreshSkill(app.skillDir(this.env), this.skills);
+      } catch {
+        // A folder that cannot be written keeps the older copy; the next start tries again.
+      }
+    }
+  }
+
+  /** What to add to the message. The skill is extra help, so a failure does not undo the rest. */
+  private addSkill(app: AutoApp): string {
+    const dir = app.skillDir?.(this.env);
+    if (!dir) return "";
+    try {
+      return installSkill(dir, this.skills) === "installed"
+        ? ""
+        : ` Your own or changed copy of the open-tally skill was left as it is: ${dir}`;
+    } catch {
+      return ` The open-tally skill, which is extra guidance for the AI, could not be saved in ${dir}.`;
+    }
+  }
+
+  private dropSkill(app: AutoApp): string {
+    const dir = app.skillDir?.(this.env);
+    if (!dir) return "";
+    try {
+      return removeSkill(dir) === "kept"
+        ? ` The open-tally skill was changed after it was installed, so it was left in ${dir}.`
+        : "";
+    } catch {
+      return ` The open-tally skill could not be removed from ${dir}. You can delete that folder.`;
+    }
   }
 
   test(id: string): Promise<ConnectTestResponse> {

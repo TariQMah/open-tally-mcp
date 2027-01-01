@@ -222,6 +222,8 @@ export function createApi(core: Core, updates?: Updater, connect = new Connect()
   });
 
   addConnectRoutes(api, connect);
+  // Only the installed program: a run from source or a test must not touch anyone's skills.
+  if (Bun.isStandaloneExecutable) connect.refreshSkills();
   if (updates) addUpdateRoutes(api, updates);
 
   api.all("*", (c) => c.json({ error: { message: "Not found." } }, 404));
