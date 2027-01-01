@@ -5,6 +5,7 @@ import { computed, nextTick, ref } from "vue";
 
 import { useLayer } from "../composables/useLayer.ts";
 import type { Actions } from "../lib/commands.ts";
+import { useUnsaved } from "../lib/unsaved.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
 import AppIcon from "./AppIcon.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
@@ -21,6 +22,10 @@ const added = ref("");
 const editingId = ref("");
 const editText = ref("");
 const removing = ref<Note | null>(null);
+useUnsaved(() => {
+  const changed = accepted.value.find((note) => note.id === editingId.value);
+  return !!added.value.trim() || (!!changed && changed.text !== editText.value);
+});
 
 async function add(): Promise<void> {
   if (await store.add(props.company, added.value)) added.value = "";

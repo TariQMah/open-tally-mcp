@@ -20,6 +20,8 @@ import GoToDialog from "../components/GoToDialog.vue";
 import KeyBar from "../components/KeyBar.vue";
 import KeyHint from "../components/KeyHint.vue";
 import KeysDialog from "../components/KeysDialog.vue";
+import UpdateBanner from "../components/UpdateBanner.vue";
+import { useEditingPing } from "../composables/useEditingPing.ts";
 import { useLayer } from "../composables/useLayer.ts";
 import { usePolling } from "../composables/usePolling.ts";
 import { announcement } from "../lib/announce.ts";
@@ -28,6 +30,7 @@ import { keyText } from "../lib/keys.ts";
 import { gotoOpen, helpOpen, keyHints } from "../lib/ui.ts";
 import { pages } from "../pages.ts";
 import { useStatusStore } from "../stores/status.ts";
+import { useUpdateStore } from "../stores/update.ts";
 import { saveTheme, type Theme } from "../theme.ts";
 
 const $q = useQuasar();
@@ -36,6 +39,14 @@ const route = useRoute();
 const router = useRouter();
 const menuOpen = ref(false);
 usePolling(() => status.refresh(), 8);
+const update = useUpdateStore();
+usePolling(() => update.refresh(), 60);
+useEditingPing();
+watch(
+  () => status.status?.version,
+  (version) => version && update.noticeVersion(version),
+  { immediate: true },
+);
 
 useLayer({
   actions: () => {
@@ -59,6 +70,7 @@ watch(
 );
 
 const connection = computed(() => {
+  if (update.restarting) return { icon: Hourglass, tone: "muted", text: "Restarting to update" };
   if (status.error) return { icon: CircleX, tone: "bad", text: "App not answering" };
   if (!status.status) return { icon: Hourglass, tone: "muted", text: "Checking…" };
   return status.status.tally.connected
@@ -171,6 +183,7 @@ function skip(): void {
 
     <q-page-container>
       <main id="content" tabindex="-1">
+        <UpdateBanner v-if="update.restarting || update.updatedTo" />
         <router-view />
       </main>
     </q-page-container>

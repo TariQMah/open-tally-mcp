@@ -7,8 +7,10 @@ import MessageBox from "../components/MessageBox.vue";
 import PageState from "../components/PageState.vue";
 import PinSettings from "../components/PinSettings.vue";
 import RetentionSelect from "../components/RetentionSelect.vue";
+import UpdateSettings from "../components/UpdateSettings.vue";
 import { useGuardedSave } from "../composables/useGuardedSave.ts";
 import { MODE_EXPLANATIONS, MODE_LABELS } from "../lib/format.ts";
+import { useUnsaved } from "../lib/unsaved.ts";
 import { useSettingsStore } from "../stores/settings.ts";
 import { useStatusStore } from "../stores/status.ts";
 
@@ -28,6 +30,12 @@ watch(
     port.value = String(settings.value.tally.port);
   },
   { immediate: true },
+);
+
+useUnsaved(
+  () =>
+    !!settings.value &&
+    (host.value !== settings.value.tally.host || port.value !== String(settings.value.tally.port)),
 );
 
 const guard = useGuardedSave(() => status.refresh());
@@ -127,6 +135,8 @@ async function saveAddress(): Promise<void> {
           />
           <p class="muted q-mt-sm">Older records are deleted automatically.</p>
         </section>
+
+        <UpdateSettings />
 
         <details class="card">
           <summary>Advanced: where Tally is</summary>

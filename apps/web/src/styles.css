@@ -1135,3 +1135,7 @@ summary {
     scroll-behavior: auto !important;
   }
 }
+
+.banner {
+  padding-bottom: 0;
+}

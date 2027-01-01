@@ -22,11 +22,13 @@ import { describeDraft, draftTitle, MODE_EXPLANATIONS, MODE_LABELS } from "../li
 import { useCompaniesStore } from "../stores/companies.ts";
 import { useDraftsStore } from "../stores/drafts.ts";
 import { useStatusStore } from "../stores/status.ts";
+import { useUpdateStore } from "../stores/update.ts";
 
 const store = useStatusStore();
 const drafts = useDraftsStore();
 const companies = useCompaniesStore();
 const router = useRouter();
+const update = useUpdateStore();
 const status = computed(() => store.status);
 usePolling(() => Promise.all([drafts.refresh(), companies.load()]), 10);
 
@@ -212,6 +214,13 @@ useLayer({ actions: homeActions });
             <dt>Version</dt>
             <dd>{{ status.version }}</dd>
           </dl>
+          <div v-if="update.waitingVersion" class="box box--info q-mb-sm" role="status">
+            <AppIcon :icon="Info" :size="18" />
+            <div class="box__body">
+              Version {{ update.waitingVersion }} of Open Tally MCP is ready.
+              <router-link to="/settings?section=updates">See the update</router-link>
+            </div>
+          </div>
           <div v-if="status.mode === 'direct'" class="box box--warning" role="status">
             <AppIcon :icon="TriangleAlert" :size="18" />
             <div class="box__body">

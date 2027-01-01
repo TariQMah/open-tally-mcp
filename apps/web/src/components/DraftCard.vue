@@ -23,6 +23,7 @@ import {
   statusTone,
 } from "../lib/format.ts";
 import { ariaKeys, guard } from "../lib/keys.ts";
+import { useUnsaved } from "../lib/unsaved.ts";
 import { hasErrors, useDraftsStore } from "../stores/drafts.ts";
 import AppIcon from "./AppIcon.vue";
 import DraftResult from "./DraftResult.vue";
@@ -54,6 +55,7 @@ const icon = computed(
 
 const reason = ref("");
 const mayReject = useConfirmGuard(() => rejecting.value);
+useUnsaved(() => !!reason.value.trim());
 watch(waiting, (now) => {
   if (!now && props.draft.status !== "unknown") delete store.rejecting[id.value];
 });

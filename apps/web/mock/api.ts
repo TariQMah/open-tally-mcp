@@ -19,6 +19,9 @@ import {
   SessionRequestSchema,
   SettingsSchema,
   SettingsUpdateSchema,
+  UpdatePreferencesSchema,
+  type UpdateState,
+  type UpdateStatus,
 } from "@otm/shared";
 
 import { riskOf } from "../src/lib/guard.ts";
@@ -47,6 +50,33 @@ export type Scenario =
   | "duplicate"
   | "differs";
 
+const UPDATE_MESSAGES: Record<UpdateState, string> = {
+  not_checked: "Updates have not been checked yet.",
+  checking: "Checking for updates.",
+  up_to_date: "You have the latest version.",
+  available: "Version 0.0.2 is available.",
+  downloading: "Downloading version 0.0.2.",
+  ready: "Version 0.0.2 is ready to install.",
+  installing: "Installing version 0.0.2. This takes a few seconds.",
+  failed: "Version 0.0.2 could not be downloaded. It will be tried again later.",
+};
+
+/** The update status in a given state, as the app would word it. */
+export function demoUpdate(state: UpdateState, supported = true): UpdateStatus {
+  const newer = ["available", "downloading", "ready", "installing", "failed"].includes(state);
+  return {
+    supported,
+    state,
+    currentVersion: "0.0.1-mock",
+    newVersion: newer ? "0.0.2" : null,
+    releaseNotesUrl: "https://github.com/madrecha/open-tally-mcp/releases",
+    message: supported ? UPDATE_MESSAGES[state] : "This copy does not update itself.",
+    checkedAt: state === "not_checked" ? null : "2027-01-01T04:30:00.000Z",
+    autoUpdate: true,
+    startAtLogin: true,
+  };
+}
+
 const fail = (status: number, message: string) => Response.json({ error: { message } }, { status });
 
 export function createMockApi() {
@@ -60,6 +90,10 @@ export function createMockApi() {
     settings: defaultSettings(),
     /** Every approval request received, for tests. */
     approvals: [] as { id: string; revision: number }[],
+    update: demoUpdate("up_to_date"),
+    /** While the made-up app restarts, this many requests get no proper answer. */
+    down: 0,
+    editingPings: 0,
   };
   let clock = Date.UTC(2027, 0, 1, 6);
   const now = () => new Date((clock += 1000)).toISOString();
@@ -150,6 +184,23 @@ export function createMockApi() {
     return Response.json({ note });
   }
 
+  function updateRoute(method: string, action: string, body: unknown): Response {
+    const keep = { autoUpdate: state.update.autoUpdate, startAtLogin: state.update.startAtLogin };
+    if (action === "editing") state.editingPings++;
+    else if (action === "check") state.update = { ...demoUpdate("ready"), ...keep };
+    else if (action === "now") {
+      state.update = { ...demoUpdate("installing"), ...keep };
+      const reply = Response.json(state.update);
+      // The app stops, and comes back as the new version.
+      state.down = 2;
+      state.update = { ...demoUpdate("up_to_date"), ...keep, currentVersion: "0.0.2" };
+      return reply;
+    } else if (method === "PUT") {
+      state.update = { ...state.update, ...UpdatePreferencesSchema.parse(body) };
+    }
+    return Response.json(state.update);
+  }
+
   function companies() {
     const names = state.scenario === "empty" ? [] : [DEMO_COMPANY, OTHER_COMPANY];
     return names.map((name) => ({
@@ -163,7 +214,7 @@ export function createMockApi() {
   function status() {
     const connected = state.scenario !== "tally-closed";
     return {
-      version: "0.0.1-mock",
+      version: state.update.currentVersion,
       tally: {
         ...state.settings.tally,
         connected,
@@ -186,6 +237,10 @@ export function createMockApi() {
     const method = request.method;
     const body: unknown = await request.json().catch(() => undefined);
     const params = Object.fromEntries(url.searchParams);
+    if (state.down > 0) {
+      state.down--;
+      return new Response("Restarting.", { status: 503 });
+    }
 
     if (pathname === "/api/session") {
       if (method === "POST") {
@@ -201,6 +256,7 @@ export function createMockApi() {
 
     const [, , area = "", id = "", action = ""] = pathname.split("/").map(decodeURIComponent);
     if (area === "status") return Response.json(status());
+    if (area === "update") return updateRoute(method, id, body);
     if (area === "ledgers" || area === "groups") {
       if (state.scenario === "tally-closed") return fail(503, "Tally did not answer.");
       const wanted = (params["query"] ?? "").toLowerCase();

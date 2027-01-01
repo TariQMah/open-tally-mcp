@@ -7,6 +7,7 @@ import { useConfirmGuard } from "../composables/useConfirmGuard.ts";
 import { useLayer } from "../composables/useLayer.ts";
 import { describeDraft, draftTitle } from "../lib/format.ts";
 import { guard } from "../lib/keys.ts";
+import { useUnsaved } from "../lib/unsaved.ts";
 import { useDraftsStore } from "../stores/drafts.ts";
 import MessageBox from "./MessageBox.vue";
 
@@ -26,6 +27,8 @@ const working = ref(false);
 const problems = ref<string[]>([]);
 /** Fixed when the dialog opens, so the list does not change under the user's eyes. */
 const entries = ref<Draft[]>([]);
+// Someone is about to approve: no restart now.
+useUnsaved(() => props.ids !== null);
 
 watch(
   () => props.ids,

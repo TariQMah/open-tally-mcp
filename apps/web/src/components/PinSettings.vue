@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
+import { useUnsaved } from "../lib/unsaved.ts";
 import { useSettingsStore } from "../stores/settings.ts";
 import MessageBox from "./MessageBox.vue";
 
@@ -11,6 +12,7 @@ const current = ref("");
 const next = ref("");
 const again = ref("");
 const done = ref("");
+useUnsaved(() => !!(current.value || next.value || again.value));
 const valid = /^\d{4,8}$/;
 
 const canSave = computed(

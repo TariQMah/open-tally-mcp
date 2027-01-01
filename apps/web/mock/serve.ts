@@ -4,7 +4,9 @@
  */
 import { join, normalize } from "node:path";
 
-import { createMockApi, DEMO_CODE, type Scenario } from "./api.ts";
+import type { UpdateState } from "@otm/shared";
+
+import { createMockApi, DEMO_CODE, demoUpdate, type Scenario } from "./api.ts";
 
 const port = Number(process.env["MOCK_PORT"] ?? 47800);
 const dist = join(import.meta.dir, "../dist");
@@ -18,7 +20,7 @@ const server = Bun.serve({
   port,
   async fetch(request) {
     const url = new URL(request.url);
-    // Switches the made-up situation: /api/mock?scenario=tally-closed&pin=1234
+    // Switches the made-up situation: /api/mock?scenario=tally-closed&pin=1234&update=ready
     if (url.pathname === "/api/mock") {
       const scenario = url.searchParams.get("scenario");
       if (scenario) api.state.scenario = scenario as Scenario;
@@ -27,6 +29,9 @@ const server = Bun.serve({
         api.state.pin = pin || null;
         api.state.settings = { ...api.state.settings, approvalPinEnabled: !!pin };
       }
+      const update = url.searchParams.get("update");
+      if (update === "unsupported") api.state.update = demoUpdate("not_checked", false);
+      else if (update) api.state.update = demoUpdate(update as UpdateState);
       return new Response("ok");
     }
     if (url.pathname.startsWith("/api/")) return api.handle(request);

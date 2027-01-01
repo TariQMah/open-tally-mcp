@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Alt+G: a searchable list of pages and main actions. None of them changes anything in Tally. */
-import { History, Keyboard, Monitor, Moon, Sun } from "@lucide/vue";
+import { Download, History, Keyboard, Monitor, Moon, Sun } from "@lucide/vue";
 import { useQuasar } from "quasar";
 import { type Component, computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -39,6 +39,12 @@ const items = computed<Item[]>(() => [
     icon: History,
     key: "",
     run: () => void router.push("/approvals?tab=history"),
+  },
+  {
+    label: "Updates",
+    icon: Download,
+    key: "",
+    run: () => void router.push("/settings?section=updates"),
   },
   { label: "Show all keys", icon: Keyboard, key: "?", run: () => (helpOpen.value = true) },
   {
