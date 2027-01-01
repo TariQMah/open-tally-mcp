@@ -1,0 +1,255 @@
+# Open Tally MCP: user guide
+
+> **Not released yet.** There is no download. This guide describes the program as it is built now. It has been
+> tried only as unsigned test builds, with TallyPrime in Education mode and with one AI app (OpenCode). Parts
+> marked *(not tried yet)* have not been tried on a real PC. Do not use it with live books.
+
+All names and figures here are made up.
+
+## What it does
+
+Open Tally MCP runs on your Windows computer beside TallyPrime. An AI app (a chat program that can use tools) can then:
+
+- read trial balance, profit and loss, balance sheet and stock summary, ledger statements, amounts to be received
+  or paid with their age, and entries;
+- prepare journal, payment, receipt and contra entries and ledgers, and changes and deletions of these, for you to
+  approve.
+
+It does **not** yet:
+
+- enter GST sales or purchase bills;
+- add or change stock items;
+- work with Tally.ERP 9, on a Mac, or from a phone or a website;
+- back up your Tally data. Keep your own Tally backups.
+
+## What you need
+
+1. Windows, with TallyPrime on the same computer, open, with your company open.
+2. Tally's HTTP server switched on, on port 9000. In Tally, press **F1** (Help), then **Settings**, then
+   **Connectivity**. Set **TallyPrime acts as** to **Both**, with port **9000**. Restart Tally.
+3. An AI app.
+
+When the program has found Tally, the top of its page says **Tally connected**, and **Home** shows **Tally:
+Connected** and the **Open company**. If not, it says **Tally not connected** and Home shows the steps above.
+
+Tally may accept connections from other computers on your office network, not only from yours. This is so with or
+without Open Tally MCP.
+
+If Tally is in **Education mode**, it takes entries dated only the 1st, 2nd or 31st of a month.
+
+## Install *(no download yet)*
+
+1. Run the installer. It installs for your Windows user only; no administrator password is needed.
+2. The Open Tally MCP page opens in your browser. If it does not, start **Open Tally MCP** from the Start menu.
+   *(Running the installer by hand has not been tried yet.)*
+
+Windows may warn you about a program it does not know yet, typically with "Windows protected your PC". Go on only if
+you got the installer from this project's own release page on GitHub. Released installers are meant to be signed by
+**Madrecha Solutions Private Limited**; if Windows shows another publisher or none, stop. *(Signing and these
+warnings have not been tried yet.)*
+
+The page opens only through the program. If it says **Please open this page again from the app**, close the tab and
+start **Open Tally MCP** from the Start menu.
+
+## The icon near the clock
+
+The program keeps running in the background, with a small icon (a T-shaped account) near the Windows clock.
+
+Windows often hides new icons behind the **^** arrow. To keep it in view, click **^** and drag the icon down beside
+the clock. *(Dragging it has not been tried yet.)*
+
+- **Red dot:** an entry waits for your approval, or an entry was not finished. The icon itself shows no number.
+- **Hold the mouse over it** to read how many, and whether **Tally is not connected**.
+- **Click** it to open the page: **Approvals** if something is waiting or unfinished, otherwise **Home**.
+- **Right-click** for **Open**, **Entries waiting (2)** (when there are any), **Check for updates** and **Quit**.
+
+*(A real mouse click and keyboard use of the icon have not been tried yet.)*
+
+On the web page, the number beside **Approvals** in the menu counts waiting and unfinished entries together.
+
+## Connect your AI app
+
+Open **Connect** in the menu.
+
+1. Under **AI apps found on this computer**, press **Connect** beside your app. This works for Claude Desktop, Claude
+   Code, OpenCode and Pi. *(Only OpenCode has been tried.)* A backup of the app's settings file is saved first, and
+   the page shows where.
+2. Restart the AI app.
+3. Press **Test it**. This checks that the program starts and can read Tally. It cannot check that your AI app has
+   picked it up, so also ask the app: "What is the Tally status?"
+
+If a card says **Needs repair**, press **Repair**.
+
+**Any other app:** open **Or set it up by hand** on a card, or look under **Other AI apps**. Follow the steps, press
+**Copy**, and paste the text into the settings file named there. There are steps for Cursor, VS Code, Codex and
+ChatGPT desktop, Gemini CLI, LM Studio and Cline. *(None of these has been tried.)*
+
+## Where your data goes
+
+**Whatever the AI app reads from Tally is sent to the AI provider you chose**, unless its model runs on your own
+computer. That includes party names, amounts and narrations. Choose a provider you are allowed to use for your
+clients' data, and check its terms first.
+
+To hide PAN, GSTIN, bank, phone, email and address details from AI apps, turn on **Settings > Privacy > Hide sensitive
+details from AI apps**. It is off until you turn it on. It does not hide names or amounts. Some GST questions may
+then not be answered.
+
+Open Tally MCP itself has no usage tracking. It talks to Tally and, for updates, to GitHub.
+
+An AI app that can run any command on your computer could get around the program's protections. Do not rely on them
+against such an app.
+
+## The three modes
+
+Change the mode on **Settings**, under **What may AI apps do?**
+
+| Mode | What happens |
+|---|---|
+| **Read Only** | AI apps can read. They cannot add, change or delete anything. |
+| **Write after Approval** (recommended, and the setting at the start) | AI apps prepare entries. Nothing changes in Tally until you approve. |
+| **Direct Write** | Entries are added, changed and **deleted** in Tally at once, without asking you. |
+
+- Turning on Direct Write asks you to confirm: **Turn on Direct Write**.
+- Even in Direct Write, a new entry that looks like a duplicate waits for your approval.
+- For a different mode in each company, turn on **Choose the mode separately for each company**, then set it on
+  **Companies**.
+- **Only entries made through this app** (same page) stops AI apps from changing or deleting what you entered in Tally
+  yourself.
+
+## Approving and rejecting
+
+Open **Approvals**. The **Waiting** tab lists the entries.
+
+1. Press **Open to check**. Read every line. Changes and deletions show before and after.
+2. Press **Approve** (or **Approve deletion**), then confirm. Tally changes as soon as you confirm.
+3. To correct it first, press **Edit**, then **Save changes**. Saving posts nothing; you still approve it.
+4. To refuse it, press **Reject**, give a reason if you like, then **Reject entry**.
+
+To approve several, open and check each, tick them, and press **Approve selected**.
+
+Just before posting, the program checks Tally again. If the entry was changed in Tally meanwhile, nothing is posted.
+An entry with details the program cannot keep is not changed.
+
+The **History** tab shows what you approved or rejected.
+
+### Approval PIN
+
+On **Settings > Approval PIN**, enter a PIN of 4 to 8 digits twice and press **Set PIN**. It is then asked to approve
+entries, to delete log records, and to loosen a protection (for example, turning on Direct Write). Rejecting does not
+ask for it. Five wrong tries lock it for 15 minutes.
+
+**Write the PIN down safely.** The app has no way to reset a forgotten PIN.
+
+## Company notes
+
+On **Companies**, add short rules about how you keep a company's books, such as "Petrol goes to Vehicle Expenses",
+with **Add note**. An AI app can also suggest one; it is used only after you press **Accept**.
+
+## The log and backups
+
+**Log** lists the additions, changes and deletions that were saved in Tally, or tried, each with its result:
+**Saved in Tally**, **Not saved**, **Not confirmed** or **Saved, check in Tally**. Press **Details** to see before and
+after. You can filter by company, action, result and date, and search. Rejected entries are not in the log; see
+**History** on Approvals.
+
+- Records are deleted after **180 days**, unless you choose 30 days, 90 days or **Always (never delete)**.
+- You can delete records by hand under **Clean up the log**. This changes nothing in Tally and cannot be undone.
+
+Backups the program makes:
+
+- before it changes an AI app's settings file: a dated copy beside that file (the latest three are kept);
+- before an update changes its own database: a copy in `%LOCALAPPDATA%\OpenTallyMCP` (at most three, removed after
+  30 days, and by **Delete all** on the log).
+
+Neither is a backup of your Tally data.
+
+## Questions to try
+
+- "What is the Tally status?"
+- "Show the trial balance for this financial year."
+- "Who owes us money for more than 90 days?"
+- "Show the ledger of Sharma Traders for last quarter."
+- "Find payments of 5,000 in April."
+- "Record rent of 15,000 paid from Example Bank on 1 April."
+
+Check figures that matter against Tally itself. An AI can misread a question or a result.
+
+## Updates
+
+Once installed, the program looks for a new version shortly after it starts and then once a day. *(Updating from
+GitHub has not been tried yet.)*
+
+On **Settings > Updates**:
+
+- **Check for updates** looks now. **Install and restart** installs a version that was found.
+- **Install updates by itself** (on at the start) waits until nothing is being saved in Tally and no form is being
+  filled in.
+- **Start when I sign in to Windows** (on at the start).
+
+**Check for updates** on the icon's menu only opens this page; press the button there.
+
+If a message says to choose **Update now**, press **Install and restart**. If that button is not shown, press **Check
+for updates**.
+
+## Quit, and starting again
+
+Right-click the icon and choose **Quit**. Anything being saved in Tally is finished first.
+
+It starts again when you start it from the Start menu, when you next sign in to Windows (unless you turned that off),
+or when a connected AI app next asks it for something.
+
+## Uninstall
+
+1. **First** open **Connect** and press **Disconnect** for each AI app. For apps you set up by hand, remove the
+   `open-tally` lines yourself. Uninstalling does not do this, and the app would then report that the server does not
+   start.
+2. In Windows, open **Settings > Apps > Installed apps** and uninstall **Open Tally MCP**. *(Uninstalling from this
+   screen has not been tried yet.)*
+
+Your settings and log stay in `%LOCALAPPDATA%\OpenTallyMCP`. Delete that folder if you do not want them.
+
+## When something goes wrong
+
+### Tally is not connected
+
+1. Check that TallyPrime is open, with a company open.
+2. Look at the Tally window. Close any message or screen that is waiting for you.
+3. Check the setting under [What you need](#what-you-need), then restart Tally.
+4. If Tally uses another port or computer, change it under **Settings > Advanced: where Tally is**.
+5. If Tally has stopped responding, restart it. Asking for many years at once can keep Tally busy for minutes.
+
+### An entry's result is unknown
+
+Shown as **Check in Tally**, or under **Not finished: please look at these**. Tally stopped answering while saving, so
+the entry may or may not be there. **Do not enter it again.**
+
+1. Make sure Tally is open and answering.
+2. On **Approvals**, open the entry and press **Check Tally and finish**. Tally is looked at first, so the entry is not
+   saved twice.
+3. If it says **Nothing was saved**, press **Approve again** or **Reject**.
+4. If in doubt, look in the Day Book in Tally yourself. Use **Give up on this entry** only after looking.
+
+The program also looks these up by itself once Tally answers.
+
+## Keys
+
+Press **?** or **F1** on the page for the full list. *(The keys have not been tried in Chrome or Edge on Windows yet.)*
+
+| Key | What it does |
+|---|---|
+| Alt+G | Go to a page or action |
+| Alt+1 to Alt+6 | Home, Approvals, Companies, Log, Connect, Settings |
+| Up, Down, Home, End | Move in a list of entries |
+| Enter | Open the entry; in a form, next field |
+| Space | Select the entry |
+| Ctrl+A | Save or approve (approving asks once more) |
+| Ctrl+Enter | Edit the open entry |
+| Alt+A | Add a line while editing |
+| Alt+D or Del | Reject, or delete a line, note or log record (asks first) |
+| Esc | Back one step |
+
+## Help
+
+See [SUPPORT.md](../SUPPORT.md). Never post real company data, including in screenshots.
+
+Open Tally MCP is not affiliated with or endorsed by Tally Solutions.
