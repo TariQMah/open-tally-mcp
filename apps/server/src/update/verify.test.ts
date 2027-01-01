@@ -105,3 +105,8 @@ test("no path may be in the package twice, whatever its case", () => {
 test("organisation names with commas are quoted", () => {
   expect(organisation('CN=x\r\nO="Acme, Inc."\r\nC=US')).toBe("Acme, Inc.");
 });
+
+test("the installer's picture is allowed in a package, but not a program under its name", () => {
+  expect(refusal([...good(), plain("setup.ico")], "1.2.0", SIGNER)).toBeNull();
+  expect(refusal([...good(), program("setup.ico")], "1.2.0", SIGNER)).toContain("unexpected");
+});

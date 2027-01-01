@@ -95,7 +95,9 @@ export const signedBy = (file: PackageFile, signer: string): boolean =>
 const APP_DIR = "lib/app/";
 /** Everything Velopack puts in a Windows package of a single-EXE program. */
 const APP_FILES = new Set([EXE_NAME, "Squirrel.exe", "sq.version"]);
-const METADATA = /^([^/]+\.nuspec|\[Content_Types\]\.xml|_rels\/\.rels|package\/services\/.+)$/;
+/** The rest of a package. `setup.ico` is the picture `vpk pack --icon` puts there. */
+const METADATA =
+  /^([^/]+\.nuspec|setup\.ico|\[Content_Types\]\.xml|_rels\/\.rels|package\/services\/.+)$/;
 
 /** `null` when the package may be installed, else what is wrong with it. */
 export function refusal(
