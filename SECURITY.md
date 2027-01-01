@@ -20,13 +20,50 @@ We do not promise a response time.
 Nothing has been released yet, so no version is supported. The code is in early development and is
 not ready for use with real books.
 
-## Known limits
+## What the program does to protect you
 
-These come from the design (section 10 and section 13 of [docs/DESIGN.md](docs/DESIGN.md)). The
-protections described there are planned, and not all of them are built yet.
+This describes the code as it is now. It has had no independent security audit, and much of it has
+not been tried on a real Windows PC.
 
-- An AI app that can run any command as the same Windows user could still misuse the web page, or
-  call Tally directly. An optional approval PIN is planned. It reduces the first risk only.
-- Tally listens on all network addresses, so other computers on your network may be able to reach it
-  directly. This is true whether or not Open Tally MCP is installed.
-- If your AI app uses a model on the internet, what it reads from Tally is sent to that provider.
+- It accepts connections from your own computer only, and refuses requests made by other websites.
+- The web page is opened by the app with a one-time link. The page and AI apps use separate
+  credentials, both replaced each time the program starts. No AI tool can approve an entry.
+- Before the parts of the program (the link to AI apps, a second start and the icon near the clock)
+  send anything to the running app, or believe its reply, the app has to show that it is the app.
+- In Write after Approval mode, nothing changes in Tally until you approve it. A new entry that
+  looks like a duplicate waits for approval in Direct Write mode too.
+- Invisible characters are removed from text, and an AI's suggestion for a company note is not used
+  until someone accepts it.
+- An installed copy installs an update only if its program files are signed by Madrecha Solutions
+  Private Limited.
+- No usage tracking. The program itself contacts only Tally and GitHub (for updates).
+
+## The approval PIN
+
+The PIN is optional. When it is set, it is needed to approve an entry, to change a setting so that
+AI apps may do or see more (such as a less strict mode), to keep the log for a shorter time, to
+change the Tally address, to delete log entries, and to change or remove the PIN. Five wrong tries
+lock it for 15 minutes, and each further round doubles that, up to 24 hours.
+
+The PIN does **not** protect company notes: anyone using the web page can add, change, accept or
+delete a note without it. Accepted notes are given to AI apps in every chat, so check them from time
+to time. Making the settings stricter and rejecting an entry do not need the PIN either.
+
+## What the program cannot protect against
+
+- **Programs running as the same Windows user as you**, or with administrator rights. This includes
+  an AI app that can run any command. Such a program can read this app's files (which are not
+  encrypted), use the web page as you would, or call Tally directly. The PIN makes some of this
+  harder, but do not rely on it against such a program.
+- **A shared computer, while this app is not running.** Another user's program could answer at the
+  web page's address and show a page that looks like this one. Your browser cannot tell the
+  difference. Open the page from the icon near the clock or the Start menu, not from a bookmark or
+  an old tab, and do not type the PIN into a page left open from before. Such a program could also
+  stop this app from starting.
+- **Tally itself.** Tally listens on all network addresses, so other computers on your network, and
+  other users of this computer, may be able to reach it directly. This is true whether or not Open
+  Tally MCP is installed.
+- **Your AI provider.** If your AI app uses a model on the internet, what it reads from Tally is
+  sent to that provider.
+- **Misleading text.** Text in Tally entries and company notes is read by the AI, which may be
+  misled by it. Read each entry before you approve it. In Direct Write mode there is no such check.
