@@ -24,8 +24,9 @@ State at the last update of this file; `git log` shows what came after.
 
 **Before Beta 1:** finish the short Windows trial, build the installer from the release commit, owner's hand check.
 
-**Later:** serve our skill through the MCP Skills extension (SEP-2640) once an app with a Connect button supports it;
-signing and a GitHub release, more accuracy tests, other AI apps, Windows 10, Remote Desktop, company
+**Beta 2:** GST sales and purchase, stock items, and our skill served through the MCP Skills extension (SEP-2640).
+
+**Later:** signing and a GitHub release, more accuracy tests, other AI apps, Windows 10, Remote Desktop, company
 accounts, other screen scalings, sign-in by Windows password for the PIN reset.
 
 **Still to be tried by hand by the owner:** the icon with a real mouse and keyboard, dragging it out of `^`, sign out and

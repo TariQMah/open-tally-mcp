@@ -181,7 +181,7 @@ Patches are created after signing, because signing changes the EXE.
 | Release | Contents |
 |---|---|
 | Beta 1 | Reports, vouchers (journal, payment, receipt, contra), ledgers, edit/delete, modes, approvals, log, company notes, Connect, skills, updates |
-| Beta 2 | GST sales and purchase, stock items and inventory lines |
+| Beta 2 | GST sales and purchase, stock items and inventory lines, skills over MCP (SEP-2640) |
 | v1.0 | Accuracy targets met, documentation complete |
 
 ## 13. Evidence and open risks
