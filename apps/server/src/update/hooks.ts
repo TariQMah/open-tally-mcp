@@ -6,6 +6,7 @@
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { removeConnectionFile } from "../connection.ts";
 import { showMessage } from "../desktop.ts";
 import { dataDir } from "../paths.ts";
 import { refreshBridge } from "./bridge-copy.ts";
@@ -37,6 +38,8 @@ export async function runHook(event: string): Promise<void> {
     await forgetStartAtLogin();
     await powershell(STOP_BRIDGES, { OTM_DIR: bridgeDir(data) });
     rmSync(bridgeDir(data), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // Velopack ends the app by force, which leaves its address and access tokens behind.
+    removeConnectionFile(data);
     // Settings and the log stay, for a later install and because they are the user's records.
     if (!BUILD.quiet) {
       showMessage(

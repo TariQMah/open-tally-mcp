@@ -36,6 +36,11 @@ export function writeConnection(connection: Connection, dir: string = dataDir())
   writeFileSync(file(dir), JSON.stringify(connection), { mode: 0o600 });
 }
 
+/** For when the program that wrote it is gone for good. */
+export function removeConnectionFile(dir: string = dataDir()): void {
+  rmSync(file(dir), { force: true });
+}
+
 /** Removes the file, but only if it is still this process's own. */
 export function removeConnection(pid: number, dir: string = dataDir()): void {
   if (readConnection(dir)?.pid === pid) rmSync(file(dir), { force: true });

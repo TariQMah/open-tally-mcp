@@ -125,6 +125,9 @@ export function refusal(
   if (!main?.program) return "The program is missing from it.";
   // The signed version resource, so an old release cannot be offered under a new number.
   if (main.product !== PRODUCT_NAME) return "It is a different program.";
+  // Becomes Update.exe. It is Velopack's own, under our signature.
+  const updater = files.find((f) => f.path === `${APP_DIR}Squirrel.exe`);
+  if (updater && updater.product !== "Velopack") return "Its updater is a different program.";
   if (main.version !== fileVersion(version)) return "Its version is not the one that was offered.";
   return null;
 }

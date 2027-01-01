@@ -75,6 +75,9 @@ test("nothing may be added to the package", () => {
     "unexpected",
   );
   expect(refusal([], "1.2.0", SIGNER)).toContain("missing");
+  const swapped = good();
+  swapped[5] = program("lib/app/Squirrel.exe", { product: "Open Tally MCP" });
+  expect(refusal(swapped, "1.2.0", SIGNER)).toContain("updater");
 });
 
 test("only lib/app is accepted, so that a newer EXE cannot be hidden beside an old one", () => {
