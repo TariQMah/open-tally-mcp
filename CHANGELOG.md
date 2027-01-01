@@ -2,12 +2,10 @@
 
 Changes that matter to users are listed here.
 
-## Unreleased
+## 0.1.0
 
-Nothing has been released yet.
-
-Built so far, for the first beta. It has been tried only as unsigned test builds, with TallyPrime
-in Education mode and with one AI app.
+Beta 1, for invited testers. The installer is not signed, and there is no public download. It has been
+tried with TallyPrime in Education mode and with one AI app (OpenCode).
 
 - AI apps can read reports, ledger statements, outstanding amounts and entries from TallyPrime.
 - AI apps can prepare journal, payment, receipt and contra entries and ledgers, including changes
@@ -18,14 +16,11 @@ in Education mode and with one AI app.
 - On Windows: a per-user installer, an icon near the clock, and updates that are installed only if
   signed. Signing and updating from a real release have not been tried.
 - A user guide for accountants.
-
-Changed since, before the first release:
-
 - With private details hidden, AI apps can search and match names and text only as they are shown
   to them, so a hidden number cannot be worked out by trying digits.
 - The log also lists entries you rejected, marked **Rejected**.
 - An entry whose result is not known is called **Not finished** everywhere on the web page.
-- The page now says that a restart, such as for an update, signs it out, and warns before one if
+- The page says that a restart, such as for an update, signs it out, and warns before one if
   you have typed something that is not saved.
 - If you approve a retry of an entry first sent by Direct Write, you are recorded as its approver.
 - More kinds of invisible characters are removed from text, and repeated invisible joiners are cut

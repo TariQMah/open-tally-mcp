@@ -18,19 +18,14 @@ State at the last update of this file; `git log` shows what came after.
 - User guide: `user-guide.md`. GitHub build steps moved off Node 20.
 
 **Decided by the owner**
-- The approval PIN does not protect company notes.
+- Beta 1 (`0.1.0`) goes out fast: unsigned, by hand, to a few testers. Do only what it needs; the rest waits.
+- The approval PIN does not protect company notes. A forgotten PIN is reset with Windows sign-in.
 - Rejected entries appear in the Log, marked Rejected.
 
-**Then, in this order**
-1. Small fixes: record who approved a retry; remove more kinds of invisible characters.
-2. Accuracy tests with small models, on made-up data only.
-3. New test build with the security fixes, checked on Windows, including another program on the port.
-4. Run the GitHub release build once with the new steps.
+**Before Beta 1:** finish the short Windows trial, build the installer from the release commit, owner's hand check.
 
-**Open, for the owner to decide**
-- A forgotten approval PIN cannot be reset in the app.
-- `DESIGN.md` section 3 shows AI apps connecting over HTTP directly. With a new token at each start, only the bridge
-  works; Connect uses only the bridge.
+**Later:** signing and a GitHub release, more accuracy tests, other AI apps, Windows 10, Remote Desktop, company
+accounts, other screen scalings, sign-in by Windows password for the PIN reset.
 
 **Still to be tried by hand by the owner:** the icon with a real mouse and keyboard, dragging it out of `^`, sign out and
 in, the installer run by hand, shortcut keys in Edge or Chrome.

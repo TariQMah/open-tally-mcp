@@ -3,9 +3,9 @@
 Open Tally MCP lets AI apps read TallyPrime, and prepare entries for you to check before they go
 into Tally.
 
-**Early development. Nothing has been released, so there is nothing to download yet.** It has been
-tried only as unsigned test builds, with TallyPrime in Education mode and one AI app (OpenCode).
-Do not use it with live books.
+**Beta 1 is being tried by invited testers. There is no public download yet.** It has been tried with
+TallyPrime in Education mode and one AI app (OpenCode). Use it with a copy of your company, not your
+live books.
 
 ## For accountants
 

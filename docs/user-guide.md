@@ -1,8 +1,8 @@
 # Open Tally MCP: user guide
 
-> **Not released yet.** There is no download. This guide describes the program as it is built now. It has been
-> tried only as unsigned test builds, with TallyPrime in Education mode and with one AI app (OpenCode). Parts
-> marked *(not tried yet)* have not been tried on a real PC. Do not use it with live books.
+> **Beta 1 (version 0.1.0), for invited testers.** There is no public download. It has been tried with TallyPrime in
+> Education mode and with one AI app (OpenCode). Parts marked *(not tried yet)* have not been tried on a real PC. Use it
+> with a copy of your company, not your live books, and keep your own Tally backup.
 
 All names and figures here are made up.
 
@@ -37,16 +37,15 @@ without Open Tally MCP.
 
 If Tally is in **Education mode**, it takes entries dated only the 1st, 2nd or 31st of a month.
 
-## Install *(no download yet)*
+## Install
 
 1. Run the installer. It installs for your Windows user only; no administrator password is needed.
 2. The Open Tally MCP page opens in your browser. If it does not, start **Open Tally MCP** from the Start menu.
    *(Running the installer by hand has not been tried yet.)*
 
-Windows may warn you about a program it does not know yet, typically with "Windows protected your PC". Go on only if
-you got the installer from this project's own release page on GitHub. Released installers are meant to be signed by
-**Madrecha Solutions Private Limited**; if Windows shows another publisher or none, stop. *(Signing and these
-warnings have not been tried yet.)*
+The Beta 1 installer is not signed. Windows may say "Windows protected your PC" and show an unknown publisher. Go on
+(**More info**, then **Run anyway**) only if you got the installer directly from the person who invited you. Later
+versions are meant to be signed by **Madrecha Solutions Private Limited**.
 
 The page opens only through the program. If it says **Please open this page again from the app**, close the tab and
 start **Open Tally MCP** from the Start menu, or click its icon near the clock.

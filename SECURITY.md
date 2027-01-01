@@ -17,8 +17,8 @@ We do not promise a response time.
 
 ## Supported versions
 
-Nothing has been released yet, so no version is supported. The code is in early development and is
-not ready for use with real books.
+Only the newest beta, which is for invited testers, gets fixes. It is not ready for use with live
+books.
 
 ## What the program does to protect you
 
