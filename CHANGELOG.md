@@ -17,3 +17,17 @@ in Education mode and with one AI app.
 - Connect buttons for Claude Desktop, Claude Code, OpenCode and Pi.
 - On Windows: a per-user installer, an icon near the clock, and updates that are installed only if
   signed. Signing and updating from a real release have not been tried.
+- A user guide for accountants.
+
+Changed since, before the first release:
+
+- With private details hidden, AI apps can search and match names and text only as they are shown
+  to them, so a hidden number cannot be worked out by trying digits.
+- The log also lists entries you rejected, marked **Rejected**.
+- An entry whose result is not known is called **Not finished** everywhere on the web page.
+- The page now says that a restart, such as for an update, signs it out, and warns before one if
+  you have typed something that is not saved.
+- If you approve a retry of an entry first sent by Direct Write, you are recorded as its approver.
+- More kinds of invisible characters are removed from text, and repeated invisible joiners are cut
+  to one. Names in Indian scripts stay as they are. An emoji in a name may be shown to AI apps in
+  its plain form; the name in Tally is not changed.
