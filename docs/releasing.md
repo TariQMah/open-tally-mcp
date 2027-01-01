@@ -45,8 +45,13 @@ Each release:
 - A production-configured build refused an unsigned update and stayed on its version. A package holding another
   publisher's validly signed EXE is refused too.
 - The normal (non-AOT) build: install, start, web page, bridge, uninstall.
-- While a Bun listener holds a port on `127.0.0.1`, a second one cannot take it, by the same user and also with
-  `SO_REUSEADDR` or Bun's `reusePort` (tried with a plain Bun 1.5.0 listener, not the app).
+- While a Bun listener holds a port on `127.0.0.1`, a second one cannot take it (same user, also with
+  `SO_REUSEADDR`).
+- Trial of `3d95c62` code with a pretend Tally: with another program on the port, the bridge and a second start sent
+  only the proof question, without token or body, and the icon sent nothing. After a force-end and restart an open
+  bridge carried on with the new token. Data from `c1c399c` loaded after updating. An update with a bridge open waited for a post in
+  progress. The PIN question came up on top (without keyboard focus); No left the PIN. Uninstall removed the sign-in
+  and uninstall entries and the program. The Start menu shortcut was not created or checked in this trial.
 
 ### The icon near the clock
 
@@ -92,11 +97,10 @@ folder before the first start. Then `bun run release --dry-run --from <build fol
 The first run of a newly unpacked .NET SDK adds its tools folder to the user's PATH. Set
 `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` for every `dotnet` and `release` command, or remove the entry afterwards.
 
-**On a PC with a real installation:** `OTM_BUILD` does not change the product title, and the packer is given that title
-for the Start menu shortcut. So a test installer would replace the real "Open Tally MCP" shortcut, and its uninstall
-would remove it. Change `--packTitle` in your copy of `release.ts` first. A trial run also updates the skill files that
-the real app saved for AI apps; run the trial with `USERPROFILE`, `APPDATA`, `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR` and
-`PI_CODING_AGENT_DIR` pointing at an empty folder.
+**On a PC with a real installation:** a test build takes its app id as title (`packTitle`), so give it another id. Any
+built EXE refreshes the skill files saved for AI apps when it starts; for the last trial that call was removed in the
+trial's own copy of the code, and it ran with `USERPROFILE`, `APPDATA` and the AI apps' folder variables pointing at an
+empty folder. The installer then needs `AppData\Local` inside that folder, and installs there.
 
 ## Known limits
 
