@@ -1139,3 +1139,15 @@ summary {
 .banner {
   padding-bottom: 0;
 }
+
+.snippet {
+  margin: var(--s2) 0;
+  padding: var(--s3);
+  border: var(--border);
+  border-radius: var(--radius);
+  max-height: 16rem;
+  overflow: auto;
+  /* Long paths wrap on screen; what is copied is unchanged. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

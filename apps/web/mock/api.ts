@@ -6,6 +6,7 @@ import {
   ApproveRequestSchema,
   defaultSettings,
   DraftEditRequestSchema,
+  type ConnectClient,
   type DraftListQuery,
   DraftListQuerySchema,
   DraftSchema,
@@ -49,6 +50,48 @@ export type Scenario =
   /** Approval finds a likely second copy; Tally saves it differently; a log file stays. */
   | "duplicate"
   | "differs";
+
+const EXE = "C:\\Users\\Demo\\AppData\\Local\\OpenTallyMCP\\bin\\open-tally-mcp.exe";
+const SNIPPET = JSON.stringify(
+  { mcpServers: { "open-tally": { command: EXE, args: ["mcp"] } } },
+  null,
+  2,
+);
+
+/** One made-up app in each state the Connect page can show. */
+export function demoClients(): ConnectClient[] {
+  const app = (id: string, name: string, more: Partial<ConnectClient> = {}): ConnectClient => ({
+    id,
+    name,
+    installed: true,
+    connected: false,
+    canAutoConnect: true,
+    needsRepair: false,
+    restartNeeded: true,
+    restartHint: `Close ${name} completely, then open it again.`,
+    steps: [
+      `Open the settings file of ${name}.`,
+      "Add the text below, save, then restart the app.",
+    ],
+    snippet: SNIPPET,
+    ...more,
+  });
+  return [
+    app("claude-desktop", "Claude Desktop"),
+    app("claude-code", "Claude Code", { connected: true }),
+    app("opencode", "OpenCode", {
+      connected: true,
+      needsRepair: true,
+      problem: "OpenCode points to an old location of Open Tally MCP. Press Repair.",
+    }),
+    app("pi", "Pi", {
+      problem: "Pi’s settings file has a mistake in it and cannot be read.",
+    }),
+    app("cursor", "Cursor", { canAutoConnect: false }),
+    app("vscode", "VS Code", { installed: false, canAutoConnect: false }),
+    app("lm-studio", "LM Studio", { installed: false, canAutoConnect: false }),
+  ];
+}
 
 const UPDATE_MESSAGES: Record<UpdateState, string> = {
   not_checked: "Updates have not been checked yet.",
@@ -94,6 +137,7 @@ export function createMockApi() {
     /** While the made-up app restarts, this many requests get no proper answer. */
     down: 0,
     editingPings: 0,
+    clients: demoClients(),
   };
   let clock = Date.UTC(2027, 0, 1, 6);
   const now = () => new Date((clock += 1000)).toISOString();
@@ -201,6 +245,28 @@ export function createMockApi() {
     return Response.json(state.update);
   }
 
+  function connectRoute(method: string, id: string, action: string): Response {
+    if (!id) return Response.json({ clients: state.clients });
+    const client = state.clients.find((item) => item.id === id);
+    if (!client) return fail(404, "That AI app is not known.");
+    if (action === "test") {
+      const ok = state.scenario === "ok";
+      const message = ok
+        ? `Working: Tally was read. Now ask ${client.name} for the Tally status.`
+        : "Tally did not answer. Open TallyPrime, then test again.";
+      return Response.json({ ok, message });
+    }
+    if (id === "pi") return fail(409, client.problem!);
+    const connected = method === "POST";
+    Object.assign(client, { connected, needsRepair: false, problem: undefined });
+    const done = connected ? "is now connected." : "is disconnected.";
+    return Response.json({
+      client,
+      message: `${client.name} ${done} ${client.restartHint}`,
+      backupPath: `C:\\Users\\Demo\\settings.json.backup-${(clock += 1000)}`,
+    });
+  }
+
   function companies() {
     const names = state.scenario === "empty" ? [] : [DEMO_COMPANY, OTHER_COMPANY];
     return names.map((name) => ({
@@ -256,6 +322,7 @@ export function createMockApi() {
 
     const [, , area = "", id = "", action = ""] = pathname.split("/").map(decodeURIComponent);
     if (area === "status") return Response.json(status());
+    if (area === "connect") return connectRoute(method, id, action);
     if (area === "update") return updateRoute(method, id, body);
     if (area === "ledgers" || area === "groups") {
       if (state.scenario === "tally-closed") return fail(503, "Tally did not answer.");
