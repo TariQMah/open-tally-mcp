@@ -8,6 +8,7 @@ import {
   LedgerSchema,
   oneLine,
   quoted,
+  stripHidden,
   VoucherSchema,
   type Ledger,
   type LockedLedger,
@@ -210,13 +211,31 @@ async function checkDate(
 
 export const loose = (name: string): string => name.trim().toLowerCase();
 
-/** The ledger meant by `name`: exact, then ignoring outer spaces, then an alias. */
+/** A name as a person or an AI reads it, without characters that cannot be seen. */
+const look = (name: string): string => loose(stripHidden(name));
+
+/** Ledgers whose name or alias reads the same as `name`. */
+const lookalikes = (ledgers: readonly LedgerInfo[], name: string): LedgerInfo[] => {
+  const wanted = look(name);
+  const named = ledgers.filter((l) => look(l.name) === wanted);
+  return named.length > 0
+    ? named
+    : ledgers.filter((l) => l.aliases.some((a) => look(a) === wanted));
+};
+
+/**
+ * The ledger meant by `name`: exact, then ignoring outer spaces, then an alias, then the only one
+ * that reads the same.
+ */
 function matchLedger(ledgers: readonly LedgerInfo[], name: string): LedgerInfo | undefined {
   const exact = ledgers.find((l) => l.name.toLowerCase() === name.toLowerCase());
   if (exact) return exact;
   const near = ledgers.filter((l) => loose(l.name) === loose(name));
   if (near.length === 1) return near[0];
-  return ledgers.find((l) => l.aliases.some((a) => loose(a) === loose(name)));
+  const alias = ledgers.find((l) => l.aliases.some((a) => loose(a) === loose(name)));
+  if (alias) return alias;
+  const alike = lookalikes(ledgers, name);
+  return alike.length === 1 ? alike[0] : undefined;
 }
 
 /**
@@ -249,12 +268,12 @@ function checkLines(
     const kept = present.find((p) => loose(p.ledger) === loose(line.ledger));
     const found = matchLedger(ledgers, kept?.ledger ?? line.ledger);
     if (found) return { ...line, ledger: found.name.trim() };
-    messages.push(
-      error(
-        `No ledger ${quoted(line.ledger)}.${suggestion(line.ledger, names, as)}`,
-        `lines.${index}.ledger`,
-      ),
-    );
+    const problem =
+      lookalikes(ledgers, line.ledger).length > 1
+        ? `More than one ledger looks like ${quoted(line.ledger)}. Give one of them another ` +
+          "name in Tally."
+        : `No ledger ${quoted(line.ledger)}.${suggestion(line.ledger, names, as)}`;
+    messages.push(error(problem, `lines.${index}.ledger`));
     return line;
   });
   return { lines: checked, messages };
@@ -331,8 +350,25 @@ async function inspectLedger(
     // A change keeps the fields it does not mention.
     after = current ? { ...current.ledger, ...input } : input;
     const clash = matchLedger(ledgers, input.name);
-    if (clash && clash.tallyId !== current?.tallyId) {
-      messages.push(error(`The ledger ${quoted(clash.name)} already exists.`, "name"));
+    // A new name must not read the same as another ledger's. A name left as it is may.
+    const twin =
+      input.name === current?.ledger.name
+        ? undefined
+        : lookalikes(ledgers, input.name).find((l) => l.tallyId !== current?.tallyId);
+    const taken = clash && clash.tallyId !== current?.tallyId ? clash : undefined;
+    // The same name or alias as Tally holds it, not merely one that reads the same.
+    const same =
+      taken && [taken.name, ...taken.aliases].some((n) => loose(n) === loose(input.name));
+    if (taken && (same || !twin)) {
+      messages.push(error(`The ledger ${quoted(taken.name)} already exists.`, "name"));
+    } else if (twin) {
+      messages.push(
+        error(
+          `The ledger ${quoted(twin.name)} already exists and looks the same as this name. Use ` +
+            "it, or choose a name that reads differently.",
+          "name",
+        ),
+      );
     } else if (!current) {
       const alike = names.find((n) => similarity(input.name, as(n)) > 0.85);
       if (alike) messages.push(warning(`There is a similar ledger ${quoted(alike)}.`));

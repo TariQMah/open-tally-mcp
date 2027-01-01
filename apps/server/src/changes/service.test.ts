@@ -786,6 +786,56 @@ describe("ledgers", () => {
     expect(h.fake.vouchers[0]?.lines.map((l) => l.ledger)).toContain(name);
   });
 
+  const entry = (ledger: string) =>
+    create({
+      lines: [
+        { ledger, debit: "5" },
+        { ledger: "Cash", credit: "5" },
+      ],
+    });
+
+  test("a name that only looks like an existing one is not created or renamed to", async () => {
+    h.fake.addLedger("Puja \u2764\uFE0F Fund", "Indirect Expenses");
+    h.fake.addLedger("Other", "Indirect Expenses");
+    const base = { target: "ledger", company: h.company } as const;
+    const after = { name: "puja \u2764 fund", group: "Indirect Expenses" };
+    for (const request of [
+      { ...base, operation: "create", after },
+      { ...base, operation: "alter", targetId: "Other", after },
+    ] as const) {
+      const outcome = await submit(request);
+      expect(outcome).toMatchObject({ status: "refused" });
+      if (outcome.status !== "refused") continue;
+      expect(outcome.messages[0]?.message).toContain("looks the same as this name");
+    }
+    expect(imports(h.fake)).toBe(0);
+  });
+
+  test("an entry never goes to one of two lookalikes by chance", async () => {
+    const [first, second] = ["Tea\u{E0069} Stall", "Tea\u{E0067} Stall"];
+    h.fake.addLedger(first, "Indirect Expenses");
+    expect(draftOf(await submit(entry("Tea Stall"))).after).toMatchObject({
+      lines: [{ ledger: first }, {}],
+    });
+    h.fake.addLedger(second, "Indirect Expenses");
+    const outcome = await submit(entry("Tea Stall"));
+    expect(outcome).toMatchObject({ status: "refused" });
+    if (outcome.status !== "refused") return;
+    expect(outcome.messages[0]?.message).toContain("More than one ledger looks like");
+    expect(draftOf(await submit(entry(second))).after).toMatchObject({
+      lines: [{ ledger: second }, {}],
+    });
+    // One of a pair can still be changed under its own name.
+    const changed = await submit({
+      target: "ledger",
+      operation: "alter",
+      company: h.company,
+      targetId: second,
+      after: { name: second, group: "Indirect Expenses", creditDays: 30 },
+    });
+    expect(changed.status).toBe("draft");
+  });
+
   test("an existing name is not created again", async () => {
     const outcome = await submit({
       target: "ledger",
