@@ -25,7 +25,9 @@ import {
 } from "./tool.ts";
 
 const MODES: Record<Mode, string> = {
-  read_only: "Read Only: nothing can be added, changed or deleted.",
+  read_only:
+    "Read Only: nothing can be added, changed or deleted. Only the user can allow changes, on " +
+    "the Settings page of Open Tally MCP.",
   approval: "Write after Approval: changes are saved as drafts until the user approves them.",
   direct: "Direct Write: changes are posted to Tally at once.",
 };

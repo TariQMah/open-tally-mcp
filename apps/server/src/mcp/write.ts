@@ -517,7 +517,8 @@ const saveMaster: Tool = {
   description:
     'Create or change a ledger. Example: {"action": "create", "name": "Office Tea", "group": ' +
     '"Indirect Expenses"}. To change, use "action": "change", the present name, and only the ' +
-    "fields to change. Stock items are not available yet.",
+    "fields to change. Create a ledger only when the user asks for one: if an entry needs a " +
+    "ledger that does not exist, ask the user first. Stock items are not available yet.",
   write: true,
   annotations: { ...write, destructiveHint: true, idempotentHint: false },
   properties: {
