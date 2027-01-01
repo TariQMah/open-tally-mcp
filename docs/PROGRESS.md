@@ -7,24 +7,33 @@ This file only tracks where the work stands.
 
 State at the last update of this file; `git log` shows what came after.
 
-**Done and on GitHub up to `120f15a`** (both GitHub builds passed on `c77872b`, including the first release build)
-- All work of the first night, reviewed. The faults found were fixed.
-- Connect on the server and its screen, and the updates screen. Tried only with made-up data: no AI app yet.
-- Installer: install, update and uninstall proven on Windows with unsigned test builds. See `releasing.md`.
-- Logo: a ledger T-account in the app's blue, chosen by the owner. Files and how to make them: `assets/logo`.
+**Done and on GitHub up to `693017c`**
+- All work of the first night, the Connect and updates screens, the installer, the logo and the icon near the clock.
+- First try-out of everything together on 1 January 2027: the installed EXE, OpenCode with DeepSeek Flash 4.1 and the
+  real Tally, in the test company. Every figure checked matched. Faults found were fixed. See `connect-notes.md`.
+- Security review, report only, then fixes: the program on the port must show that it is ours before anything is sent
+  to it; new token and no old sign-ins at each start; invisible characters removed; mode checked again just before a
+  write; hidden details cannot be found by searching; longer PIN locks. Not yet run on Windows.
+- Rejected entries are in the Log. The server marks entries Tally saved differently.
+- User guide: `user-guide.md`. GitHub build steps moved off Node 20.
 
-- Icon near the clock, asked for by the owner, and the logo on the EXE, installer and shortcut: built, tested on Windows,
-  reviewed. It is a second process of the same EXE (`open-tally-mcp.exe tray`), because Bun calls its Windows access
-  (`bun:ffi`) experimental and a fault there must never stop a post. By hand, the owner still has to try: a real click
-  and menu, Win+B, sign out and in, and dragging the icon out of the `^` area.
+**Decided by the owner**
+- The approval PIN does not protect company notes.
+- Rejected entries appear in the Log, marked Rejected.
 
 **Then, in this order**
-1. Try it all together: the built EXE, a real AI app and the real Tally, in the test company. OpenCode is on the
-   owner's PC and has a Connect button; Claude Desktop is not installed there. The test company is a copy of real books,
-   so ask the owner which AI model may read it.
-2. Accuracy tests with small models, user documentation (drag the icon out of the `^` area; press Disconnect before
-   uninstalling), security review.
-3. Smaller: update the GitHub build steps that use Node 20; let the server mark log entries Tally saved differently.
+1. Small fixes: record who approved a retry; remove more kinds of invisible characters.
+2. Accuracy tests with small models, on made-up data only.
+3. New test build with the security fixes, checked on Windows, including another program on the port.
+4. Run the GitHub release build once with the new steps.
+
+**Open, for the owner to decide**
+- A forgotten approval PIN cannot be reset in the app.
+- `DESIGN.md` section 3 shows AI apps connecting over HTTP directly. With a new token at each start, only the bridge
+  works; Connect uses only the bridge.
+
+**Still to be tried by hand by the owner:** the icon with a real mouse and keyboard, dragging it out of `^`, sign out and
+in, the installer run by hand, shortcut keys in Edge or Chrome.
 
 **Review and push**
 - Test a clean clone: `bun install --frozen-lockfile`, then the four checks and `bun run build:web`, in parallel.
@@ -39,7 +48,6 @@ State at the last update of this file; `git log` shows what came after.
 - The owner restarts Tally when it stops answering; tell them what was sent. Testing on it is fine.
 - Commit as work progresses. Rules live in `AGENTS.md`, not `CLAUDE.md`.
 - The Renovate pull request on GitHub is untouched; the owner has not decided.
-- Shortcut keys in the web page still need a try in Chrome or Edge on Windows by the owner.
 
 ## How the work is run
 
