@@ -38,16 +38,21 @@ Not in v1: web/mobile AI apps, internet access, multi-user logins, macOS/Linux, 
 
 ```
 AI app --stdio--> open-tally-mcp.exe mcp --+
-AI app --HTTP-----------------------------+--> background process --XML--> TallyPrime
+                                          +--> background process --XML--> TallyPrime
 Browser (setup, approvals, logs) ---------+          |
                                                   SQLite
 ```
 
 One EXE has these roles: the background process, and a thin `mcp` bridge for apps that start a command.
+AI apps connect through the bridge: the access token is new at each start, so an address and token saved in an app's
+settings would stop working, and the bridge reads the current token itself.
 Only the background process talks to Tally. It sends requests one at a time, so Tally is not overloaded.
 
 On Windows the installed app also shows an icon near the clock (asked for by the owner), drawn by a third role,
 `tray`, in a process of its own: a fault there cannot stop a post, and the app works fully without it.
+
+A fourth role, `confirm-windows`, runs only when a forgotten approval PIN is to be reset. It asks Yes or No, then has
+Windows confirm the user, prints the answer and ends. The background process starts it and reads its output.
 
 ## 4. Modes
 
@@ -153,6 +158,9 @@ Pages: Home, Approvals, Companies, Log, Connect, Settings.
 - The web page and MCP use separate credentials. No MCP tool can approve a draft.
 - Limit: an AI app that can run any command as the same Windows user could still misuse the web page or call
   Tally directly. An optional approval PIN reduces the first risk. The documentation will say this plainly.
+- A forgotten PIN can be reset (decided by the owner): a Yes or No box on the PC, then Windows Hello or the Windows
+  password, through `confirm-windows`. Only the PIN is removed, Direct Write goes back to Write after Approval, and the
+  web page says that it happened.
 - Text from Tally, such as narrations, is treated as data, never as instructions.
 - An option hides PAN, GSTIN, bank, phone and address details from the AI (off by default, explained at setup).
 - No telemetry. The app contacts only Tally and GitHub (for updates).

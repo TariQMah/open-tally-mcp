@@ -31,3 +31,5 @@ Changed since, before the first release:
 - More kinds of invisible characters are removed from text, and repeated invisible joiners are cut
   to one. Names in Indian scripts stay as they are. An emoji in a name may be shown to AI apps in
   its plain form; the name in Tally is not changed.
+- A forgotten approval PIN can be reset: answer Yes on the computer, then confirm with Windows Hello
+  or your Windows password.
