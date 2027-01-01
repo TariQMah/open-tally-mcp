@@ -15,6 +15,7 @@ import {
   NoteCreateRequestSchema,
   NoteUpdateRequestSchema,
   PinRequestSchema,
+  type PinResetRecord,
   RejectRequestSchema,
   resolveMode,
   SessionRequestSchema,
@@ -127,6 +128,9 @@ export function createMockApi() {
     signedIn: false,
     scenario: "ok" as Scenario,
     pin: null as string | null,
+    /** What the Windows box answers in this demo, and the record of a reset. */
+    windowsConfirms: true,
+    pinReset: null as PinResetRecord | null,
     drafts: demoDrafts(),
     log: demoLog(),
     notes: demoNotes(),
@@ -294,6 +298,7 @@ export function createMockApi() {
           : state.drafts.filter((draft) => draft.status === "draft").length,
       needsCheck: state.drafts.filter((draft) => draft.status === "unknown").length,
       educationMode: state.scenario === "ok" ? false : null,
+      pinReset: state.pinReset,
     };
   }
 
@@ -369,6 +374,22 @@ export function createMockApi() {
       );
       const entries = all.slice(filter.offset, filter.offset + filter.limit);
       return Response.json({ entries, total: all.length });
+    }
+    if (area === "settings" && id === "pin" && action === "reset") {
+      if (pathname.endsWith("/seen")) {
+        if (state.pinReset) state.pinReset = { ...state.pinReset, seen: true };
+      } else {
+        if (state.pin === null) return fail(409, "No PIN is set.");
+        if (!state.windowsConfirms) {
+          return fail(403, "The Windows box was closed. The PIN is unchanged.");
+        }
+        const directWriteTurnedOff = state.settings.mode === "direct";
+        if (directWriteTurnedOff) state.settings = { ...state.settings, mode: "approval" };
+        state.pin = null;
+        state.settings = { ...state.settings, approvalPinEnabled: false };
+        state.pinReset = { at: new Date().toISOString(), directWriteTurnedOff, seen: false };
+      }
+      return Response.json(state.settings);
     }
     if (area === "settings" && id === "pin") {
       const change = PinRequestSchema.parse(body);

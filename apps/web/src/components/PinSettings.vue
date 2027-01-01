@@ -2,7 +2,10 @@
 import { computed, ref } from "vue";
 
 import { useUnsaved } from "../lib/unsaved.ts";
+import { formatDateTime } from "../lib/format.ts";
 import { useSettingsStore } from "../stores/settings.ts";
+import { useStatusStore } from "../stores/status.ts";
+import ConfirmDialog from "./ConfirmDialog.vue";
 import MessageBox from "./MessageBox.vue";
 
 const store = useSettingsStore();
@@ -14,6 +17,21 @@ const again = ref("");
 const done = ref("");
 useUnsaved(() => !!(current.value || next.value || again.value));
 const valid = /^\d{4,8}$/;
+
+const status = useStatusStore();
+const lastReset = computed(() => status.status?.pinReset ?? null);
+const askingToReset = ref(false);
+
+async function reset(): Promise<void> {
+  askingToReset.value = false;
+  done.value = "";
+  if (!(await store.resetPin())) return;
+  current.value = "";
+  next.value = "";
+  again.value = "";
+  done.value = "The PIN was removed. Set a new one above.";
+  await status.refresh();
+}
 
 const canSave = computed(
   () =>
@@ -93,8 +111,42 @@ async function save(newPin: string | null): Promise<void> {
           :disable="!valid.test(current)"
           @click="save(null)"
         />
+        <q-btn
+          v-if="enabled"
+          flat
+          no-caps
+          label="Forgot the PIN?"
+          :loading="store.resetting"
+          :disable="store.saving"
+          @click="askingToReset = true"
+        />
       </div>
     </form>
+    <MessageBox v-if="store.resetting" kind="info">
+      <strong>Windows is asking who you are.</strong> Look for the “Windows Security” box on the
+      computer where Open Tally MCP runs. It closes by itself after 2 minutes.
+    </MessageBox>
     <MessageBox v-if="done" kind="success">{{ done }}</MessageBox>
+    <p v-if="lastReset" class="muted">
+      A forgotten PIN was last reset on {{ formatDateTime(lastReset.at) }}.
+    </p>
+
+    <ConfirmDialog
+      :open="askingToReset"
+      title="Forgot the PIN?"
+      confirm-label="Ask Windows"
+      @cancel="askingToReset = false"
+      @confirm="reset"
+    >
+      <p>
+        Windows will ask for your Windows Hello or your Windows password, to make sure it is you.
+        Open Tally MCP never sees the password.
+      </p>
+      <p>
+        The PIN is then removed, and you can set a new one. If AI apps may write directly (Direct
+        Write), that is changed back to Write after Approval. Nothing is approved or changed in
+        Tally.
+      </p>
+    </ConfirmDialog>
   </div>
 </template>

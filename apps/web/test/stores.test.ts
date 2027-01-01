@@ -121,3 +121,29 @@ describe("notes, settings and log", () => {
     ]);
   });
 });
+
+describe("a forgotten PIN", () => {
+  test("is removed only when Windows confirms, and the reset is shown until read", async () => {
+    const api = freshApp();
+    api.state.pin = "1234";
+    api.state.settings = { ...api.state.settings, mode: "direct", approvalPinEnabled: true };
+    const settings = useSettingsStore();
+    const status = useStatusStore();
+
+    api.state.windowsConfirms = false;
+    expect(await settings.resetPin()).toBe(false);
+    expect(settings.error).toContain("unchanged");
+    expect(settings.resetting).toBe(false);
+    expect(api.state.pin).toBe("1234");
+
+    api.state.windowsConfirms = true;
+    expect(await settings.resetPin()).toBe(true);
+    expect(settings.settings).toMatchObject({ approvalPinEnabled: false, mode: "approval" });
+    await status.refresh();
+    expect(status.status?.pinReset).toMatchObject({ directWriteTurnedOff: true, seen: false });
+
+    await settings.resetNoticeSeen();
+    await status.refresh();
+    expect(status.status?.pinReset?.seen).toBe(true);
+  });
+});

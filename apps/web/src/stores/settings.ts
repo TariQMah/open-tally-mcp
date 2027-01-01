@@ -18,11 +18,18 @@ export const useSettingsStore = defineStore("settings", () => {
     }
   }
 
-  async function change(path: string, body: unknown): Promise<boolean> {
+  /** While Windows' own box is open, which can take a couple of minutes. */
+  const resetting = ref(false);
+
+  async function change(
+    path: string,
+    body?: unknown,
+    method: "PUT" | "POST" = "PUT",
+  ): Promise<boolean> {
     if (saving.value) return false;
     saving.value = true;
     try {
-      settings.value = await request("PUT", path, SettingsSchema, body);
+      settings.value = await request(method, path, SettingsSchema, body);
       error.value = "";
       return true;
     } catch (failure) {
@@ -36,5 +43,17 @@ export const useSettingsStore = defineStore("settings", () => {
   const update = (patch: SettingsUpdate) => change("/api/settings", patch);
   const setPin = (pin: PinRequest) => change("/api/settings/pin", pin);
 
-  return { settings, error, saving, load, update, setPin };
+  /** For a forgotten PIN. The app asks Windows who is there, and answers only after that. */
+  async function resetPin(): Promise<boolean> {
+    resetting.value = true;
+    try {
+      return await change("/api/settings/pin/reset", undefined, "POST");
+    } finally {
+      resetting.value = false;
+    }
+  }
+
+  const resetNoticeSeen = () => change("/api/settings/pin/reset/seen", undefined, "POST");
+
+  return { settings, error, saving, resetting, load, update, setPin, resetPin, resetNoticeSeen };
 });

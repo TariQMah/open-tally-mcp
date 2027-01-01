@@ -20,6 +20,7 @@ import GoToDialog from "../components/GoToDialog.vue";
 import KeyBar from "../components/KeyBar.vue";
 import KeyHint from "../components/KeyHint.vue";
 import KeysDialog from "../components/KeysDialog.vue";
+import PinResetNotice from "../components/PinResetNotice.vue";
 import UpdateBanner from "../components/UpdateBanner.vue";
 import { useEditingPing } from "../composables/useEditingPing.ts";
 import { useLayer } from "../composables/useLayer.ts";
@@ -187,6 +188,7 @@ function skip(): void {
     <q-page-container>
       <main id="content" tabindex="-1">
         <UpdateBanner v-if="update.restarting || update.updatedTo" />
+        <PinResetNotice />
         <router-view />
       </main>
     </q-page-container>
