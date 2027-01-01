@@ -493,6 +493,12 @@ function keptLines(
       ? problems
       : detail.lockedLines.map((l) => ({ ...l, problem: "changed" as const }));
   if (first) throw new TallyError("unsupported", lockedMessage(first));
+  // Should the two checks above ever disagree, refuse rather than rebuild a locked line.
+  const sentFrom = new Set([...sent.keys()].map((to) => kept.get(to)));
+  const lost = detail.lockedLines.find((l) => !sentFrom.has(l.line));
+  if (lost) {
+    throw new TallyError("unsupported", lockedMessage({ ...lost, problem: "changed" }));
+  }
   return sent;
 }
 

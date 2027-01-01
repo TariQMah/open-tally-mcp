@@ -294,6 +294,11 @@ describe("other details that stay with their line", () => {
     expect(fake.requests.some((r) => r.includes('ACTION="Alter"'))).toBe(false);
   });
 
+  test("spaces around a bank party's name block the entry rather than lose details", async () => {
+    const found = await entry({ ...cheque, BANKPARTYNAME: " Rent " });
+    expect([found.voucher, found.unsupported]).toEqual([null, ["a payee name"]]);
+  });
+
   test("a bank party has to stay on the entry", async () => {
     const found = await entry({ ...cheque, BANKPARTYNAME: "Rent" });
     const lines = found.voucher!.lines.map((l) =>
