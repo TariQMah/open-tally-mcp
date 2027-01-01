@@ -46,6 +46,22 @@ Each release:
   publisher's validly signed EXE is refused too.
 - The normal (non-AOT) build: install, start, web page, bridge, uninstall.
 
+### The icon near the clock
+
+1 January 2027, same machine and method, AOT build (the normal build: start, picture, icons and uninstall only). Clicks, menu
+choices and the Explorer restart were messages posted to the icon's own hidden window.
+
+- It runs from the bridge folder (`bin`), so Velopack, which ends everything in the install folder, never ends it.
+- Plain and waiting pictures match the `.ico` entry for the taskbar's size (0 of 400 pixels differ at 20 px); the
+  picture Windows itself recorded for the icon matches too.
+- Update from A to B with the icon showing: it left when the app stopped and the new one appeared, never two.
+- Uninstall with the icon showing: it removed itself before anything was ended by force.
+- A killed app takes the icon with it in about a second, also with the menu open. A killed icon is back in about
+  20 seconds. After "Quit" a connected AI app does not start the app by itself; its next real request does.
+- The program, installer, `Update.exe`, Start menu shortcut and uninstall entry all carry the logo.
+
+`vpk pack --icon` puts `setup.ico` inside the update package, which the update check has to allow.
+
 ## Measured
 
 | What | Size or time |
@@ -65,6 +81,8 @@ Each release:
 - The installer run by hand (not silent), removal from Windows Settings, the message shown at uninstall, and the start
   at the next sign-in. Windows SmartScreen and antivirus programs with a signed installer.
 - A PC other than the development PC, a real AI app and a real Tally together with an installed copy.
+- The icon near the clock: a real mouse click and keyboard use, the icon appearing at sign-in, a real Explorer
+  restart, and screens at other scalings than 125%.
 
 To repeat an install test, build with `OTM_BUILD` (see `update/build.ts`): another app id, data folder, start entry
 and port, a folder as update source, `"signer": ""` and `"quiet": true`. Put a dead or fake Tally port in the test data
@@ -79,5 +97,7 @@ The first run of a newly unpacked .NET SDK adds its tools folder to the user's P
 - The signer is matched by the organisation name only, not by the country or the certificate.
 - While an update starts, new changes are refused with a message to try again in a minute. Velopack's updater waits
   60 seconds for the app to end and then ends it, so it is only started once nothing is being sent.
+- If the icon's process is forced to end (Task Manager, or an uninstall while its menu is held open), Windows
+  leaves a dead icon until the pointer passes over it.
 - An AI app that ends a Windows job object with no silent breakaway would also end the app (`connect-notes.md`).
 - Each update check that ends in a refusal downloads the package again the next day.
