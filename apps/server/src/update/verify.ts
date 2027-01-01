@@ -8,7 +8,7 @@
  */
 import { z } from "zod";
 
-import { EXE_NAME, PRODUCT_NAME } from "./build.ts";
+import { EXE_NAME, fileVersion, PRODUCT_NAME } from "./build.ts";
 import { powershell } from "./windows.ts";
 
 const FileSchema = z.object({
@@ -91,11 +91,11 @@ export function organisation(subject: string): string {
 export const signedBy = (file: PackageFile, signer: string): boolean =>
   file.status === "Valid" && organisation(file.subject) === signer;
 
+/** Where Velopack puts the program files. Nothing else under `lib` is accepted. */
+const APP_DIR = "lib/app/";
 /** Everything Velopack puts in a Windows package of a single-EXE program. */
 const APP_FILES = new Set([EXE_NAME, "Squirrel.exe", "sq.version"]);
 const METADATA = /^([^/]+\.nuspec|\[Content_Types\]\.xml|_rels\/\.rels|package\/services\/.+)$/;
-
-const core = (version: string): string => version.split(/[-+]/)[0] ?? "";
 
 /** `null` when the package may be installed, else what is wrong with it. */
 export function refusal(
@@ -103,8 +103,14 @@ export function refusal(
   version: string,
   signer: string,
 ): string | null {
+  const seen = new Set<string>();
   for (const file of files) {
-    const app = /^lib\/[^/]+\/([^/]+)$/.exec(file.path)?.[1];
+    // Windows ignores case, so of two such files only one would be unpacked, perhaps not the one
+    // that was checked.
+    const key = file.path.toLowerCase();
+    if (seen.has(key)) return `It holds the same file twice (${file.path}).`;
+    seen.add(key);
+    const app = file.path.startsWith(APP_DIR) ? file.path.slice(APP_DIR.length) : undefined;
     // Nothing unexpected may sit beside the EXE: a DLL there would be loaded into it.
     if (app === undefined ? !METADATA.test(file.path) : !APP_FILES.has(app)) {
       return `It holds an unexpected file (${file.path}).`;
@@ -114,10 +120,11 @@ export function refusal(
       return `It is not signed by ${signer}.`;
     }
   }
-  const main = files.find((f) => f.path.endsWith(`/${EXE_NAME}`));
+  // Only one file can have this path: duplicates were refused above.
+  const main = files.find((f) => f.path === `${APP_DIR}${EXE_NAME}`);
   if (!main?.program) return "The program is missing from it.";
   // The signed version resource, so an old release cannot be offered under a new number.
   if (main.product !== PRODUCT_NAME) return "It is a different program.";
-  if (main.version !== `${core(version)}.0`) return "Its version is not the one that was offered.";
+  if (main.version !== fileVersion(version)) return "Its version is not the one that was offered.";
   return null;
 }

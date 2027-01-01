@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { fileVersion } from "./build.ts";
 import { organisation, refusal, type PackageFile } from "./verify.ts";
 
 const SIGNER = "Madrecha Solutions Private Limited";
@@ -28,7 +29,16 @@ const good = (over: Partial<PackageFile> = {}): PackageFile[] => [
 
 test("a signed release of the offered version is accepted", () => {
   expect(refusal(good(), "1.2.0", SIGNER)).toBeNull();
-  expect(refusal(good(), "1.2.0-beta.1", SIGNER)).toBeNull();
+  const beta = good({ version: fileVersion("1.2.0-beta.1") });
+  expect(refusal(beta, "1.2.0-beta.1", SIGNER)).toBeNull();
+});
+
+test("a beta cannot be offered as the final release, or as another beta", () => {
+  const beta = good({ version: fileVersion("1.2.0-beta.1") });
+  expect(refusal(beta, "1.2.0", SIGNER)).toContain("version");
+  expect(refusal(beta, "1.2.0-beta.2", SIGNER)).toContain("version");
+  expect(refusal(good(), "1.2.0-beta.1", SIGNER)).toContain("version");
+  expect(fileVersion("1.2.0+build.5")).toBe("1.2.0.0");
 });
 
 test("unsigned, altered or someone else's programs are refused", () => {
@@ -65,6 +75,28 @@ test("nothing may be added to the package", () => {
     "unexpected",
   );
   expect(refusal([], "1.2.0", SIGNER)).toContain("missing");
+});
+
+test("only lib/app is accepted, so that a newer EXE cannot be hidden beside an old one", () => {
+  const old = program("lib/a/open-tally-mcp.exe", { version: "1.2.0.0" });
+  const other = [...good({ version: "1.0.0.0" })];
+  expect(refusal([old, ...other], "1.2.0", SIGNER)).toContain("unexpected");
+  expect(refusal([...good(), program("Lib/app/open-tally-mcp.exe")], "1.2.0", SIGNER)).toContain(
+    "twice",
+  );
+  expect(refusal([...good(), program("lib/App/Squirrel.exe")], "1.2.0", SIGNER)).toContain("twice");
+});
+
+test("no path may be in the package twice, whatever its case", () => {
+  for (const path of [
+    "lib/app/open-tally-mcp.exe",
+    "lib/app/OPEN-TALLY-MCP.exe",
+    "lib/app/sq.version",
+    "app.nuspec",
+  ]) {
+    const extra = path.endsWith(".exe") ? program(path, { version: "1.0.0.0" }) : plain(path);
+    expect(refusal([...good(), extra], "1.2.0", SIGNER)).toContain("twice");
+  }
 });
 
 test("organisation names with commas are quoted", () => {

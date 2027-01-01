@@ -11,7 +11,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { RELEASE_BUILD } from "../apps/server/src/update/build.ts";
+import { fileVersion, RELEASE_BUILD } from "../apps/server/src/update/build.ts";
 import { version } from "../package.json";
 
 if (process.platform !== "win32") {
@@ -50,8 +50,8 @@ const common = [
   "--windows-hide-console",
   "--windows-title=Open Tally MCP",
   "--windows-publisher=Madrecha Solutions Private Limited",
-  // The updater compares this with the version on offer. Windows allows numbers only.
-  `--windows-version=${version.split(/[-+]/)[0]}.0`,
+  // The updater compares this with the version on offer.
+  `--windows-version=${fileVersion(version)}`,
   "--windows-description=Open Tally MCP",
   "--windows-copyright=Copyright Madrecha Solutions Private Limited. AGPL-3.0.",
   ...(flavor ? [`--define=OTM_BUILD=${JSON.stringify(JSON.parse(flavor))}`] : []),

@@ -34,6 +34,19 @@ export const RELEASE_BUILD: BuildInfo = {
 export const PRODUCT_NAME = "Open Tally MCP";
 export const EXE_NAME = "open-tally-mcp.exe";
 
+/**
+ * The four numbers in the EXE's version resource, which Windows allows to hold numbers only. A
+ * final version ends in 0 and a pre-release in a number made from its label, so that a beta cannot
+ * be offered as the final release of the same number. Build metadata (`+…`) does not count.
+ */
+export function fileVersion(version: string): string {
+  const [, core = "", label] = /^([^-+]+)(?:-([^+]+))?/.exec(version) ?? [];
+  if (label === undefined) return `${core}.0`;
+  let hash = 0;
+  for (const char of label) hash = (hash * 31 + char.charCodeAt(0)) % 65_535;
+  return `${core}.${hash + 1}`;
+}
+
 declare const OTM_BUILD: Partial<BuildInfo> | undefined;
 
 export const BUILD: BuildInfo = {
