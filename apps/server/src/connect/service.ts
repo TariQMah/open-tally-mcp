@@ -2,6 +2,7 @@
 import type { ConnectActionResponse, ConnectClient, ConnectTestResponse } from "@otm/shared";
 
 import { SKILL_FILES } from "../mcp/skills.ts";
+import { testChain } from "./check.ts";
 import {
   AUTO_APPS,
   isObject,
@@ -115,6 +116,7 @@ const isOurs = (entry: Entry): boolean => entry.state !== "other";
 
 export class Connect {
   private queue: Promise<unknown> = Promise.resolve();
+  private testing: Promise<ConnectTestResponse> | undefined;
 
   constructor(
     readonly env: ConnectEnv = systemEnv(),
@@ -186,9 +188,28 @@ export class Connect {
     }
   }
 
-  test(id: string): Promise<ConnectTestResponse> {
+  /** Checks the app's entry, then that our program starts and can read Tally. */
+  async test(id: string): Promise<ConnectTestResponse> {
     this.known(id);
-    return Promise.resolve({ ok: false, message: "Testing is not ready in this version yet." });
+    const app = AUTO_APPS.find((a) => a.id === id);
+    if (app) {
+      const { connected, needsRepair, problem } = this.describe(app);
+      if (problem) return { ok: false, message: problem };
+      if (!connected && !needsRepair) {
+        return { ok: false, message: `${app.name} is not connected yet. Press Connect first.` };
+      }
+    }
+    // One run answers everyone who asks meanwhile.
+    this.testing ??= testChain(this.env).finally(() => {
+      this.testing = undefined;
+    });
+    const result = await this.testing;
+    if (!result.ok) return result;
+    const name = app?.name ?? MANUAL_APPS.find((a) => a.id === id)!.name;
+    return {
+      ok: true,
+      message: `${result.message} Now restart ${name} if you have not, and ask it for the Tally status.`,
+    };
   }
 
   private inTurn<T>(work: () => Promise<T>): Promise<T> {

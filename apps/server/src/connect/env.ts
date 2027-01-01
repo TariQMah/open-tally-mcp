@@ -13,6 +13,16 @@ export interface Command {
   args: string[];
 }
 
+/** A running program that is spoken to through its input and output. */
+export interface Child {
+  write(text: string): void;
+  /** Closes the input. */
+  close(): void;
+  output: ReadableStream<Uint8Array>;
+  exited: Promise<unknown>;
+  kill(): void;
+}
+
 export interface ConnectEnv {
   platform: NodeJS.Platform;
   home: string;
@@ -21,6 +31,8 @@ export interface ConnectEnv {
   command(): Command;
   /** Runs a program to its end. Resolves to its exit code. */
   run(command: string[], vars: Record<string, string | undefined>): Promise<number>;
+  /** Starts a program to talk to. Throws when it cannot be started. */
+  start(command: string[], vars: Record<string, string | undefined>): Child;
   /** Gives a new file the access rights of an existing one. Throws when it cannot. */
   copyRights(from: string, to: string): Promise<void>;
   now(): Date;
@@ -36,6 +48,26 @@ async function run(command: string[], vars: Record<string, string | undefined>):
     timeout: 30_000,
   });
   return child.exited;
+}
+
+export function start(command: string[], vars: Record<string, string | undefined>): Child {
+  const child = Bun.spawn(command, {
+    env: vars,
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+    windowsHide: true,
+  });
+  return {
+    write: (text) => {
+      void child.stdin.write(text);
+      void child.stdin.flush();
+    },
+    close: () => void child.stdin.end(),
+    output: child.stdout,
+    exited: child.exited,
+    kill: () => child.kill(),
+  };
 }
 
 /** Only the access list. The paths go in variables, so no file name is ever read as script. */
@@ -68,6 +100,7 @@ export function systemEnv(): ConnectEnv {
     vars: process.env,
     command: bridgeCommand,
     run,
+    start,
     copyRights,
     now: () => new Date(),
   };

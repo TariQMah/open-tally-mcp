@@ -54,6 +54,10 @@ export function pc(vars: Record<string, string> = {}): Pc {
         self.ran.push(command);
         return self.onRun(command);
       },
+      // Nothing is started unless a test says what.
+      start: () => {
+        throw new Error("No program to start in this test.");
+      },
       copyRights: async () => {},
       now: () => new Date((time += 1000)),
     },

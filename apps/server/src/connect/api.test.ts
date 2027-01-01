@@ -96,8 +96,11 @@ test("problems come back as plain text", async () => {
   expect((await call("/api/connect/pi", { method: "POST" })).status).toBe(400);
   expect(machine.read(PI)).toBe("{ not json");
   expect((await call("/api/connect/nothing/test", { method: "POST" })).status).toBe(404);
+  machine.write(PI, "{}\n");
   const tested = await call("/api/connect/pi/test", { method: "POST" });
-  expect(ConnectTestResponseSchema.parse(await tested.json()).ok).toBe(false);
+  expect(ConnectTestResponseSchema.parse(await tested.json()).message).toContain(
+    "Press Connect first",
+  );
 });
 
 test("only the signed-in page on this PC can use the buttons", async () => {
