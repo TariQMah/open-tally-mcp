@@ -46,6 +46,11 @@ export interface UpdaterOptions {
   dataDir: string;
   /** Whether a change is being sent to Tally now. */
   posting(): Promise<boolean>;
+  /**
+   * Refuses new changes and waits for those already accepted to finish, however long they take.
+   * Returns how to accept changes again.
+   */
+  holdChanges(): Promise<() => void>;
   /** Stops the program, after the replies on their way have left. */
   stop(): void;
   startAtLogin(on: boolean): Promise<boolean>;
@@ -216,10 +221,15 @@ export class Updater {
     if (this.#state !== "ready") return true;
     this.#state = "installing";
     this.#message = `Installing version ${version}. This takes a few seconds.`;
+    // Velopack's updater waits only a minute for this process and then ends it, so it is not
+    // started until nothing is being sent to Tally and nothing new can be.
+    let release: (() => void) | undefined;
     try {
+      release = await this.#options.holdChanges();
       writeState(dataDir, { installing: version });
       markInstalling(dataDir, engine.install());
     } catch (failure) {
+      release?.();
       writeState(dataDir, { failed: version });
       this.#options.note?.(
         `Install failed: ${failure instanceof Error ? failure.message : "unknown"}`,

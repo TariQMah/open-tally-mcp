@@ -14,6 +14,7 @@ let posting: boolean;
 let now: number;
 let calls: string[];
 let broken: Error | null;
+let running: Promise<void>;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "otm-update-"));
@@ -22,6 +23,7 @@ beforeEach(() => {
   now = 1_000_000_000;
   calls = [];
   broken = null;
+  running = Promise.resolve();
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -44,6 +46,11 @@ const updater = (version = "1.0.0", withEngine: Engine | null = engine): Updater
     version,
     dataDir: dir,
     posting: () => Promise.resolve(posting),
+    holdChanges: async () => {
+      calls.push("hold");
+      await running;
+      return () => void calls.push("release");
+    },
     stop: () => void calls.push("stop"),
     startAtLogin: () => Promise.resolve(true),
     now: () => now,
@@ -65,7 +72,7 @@ test("a newer version is downloaded, then installed when nothing is in the way",
   expect(calls).toEqual(["download"]);
   now += EDITING_MS;
   await u.installWhenSafe();
-  expect(calls).toEqual(["download", "install", "stop"]);
+  expect(calls).toEqual(["download", "hold", "install", "stop"]);
   expect(readState(dir)).toEqual({ installing: "1.1.0" });
   expect(isInstalling(dir)).toBe(true);
 });
@@ -87,7 +94,34 @@ test("update now ignores an open form but not a post", async () => {
   await expect(u.updateNow()).rejects.toThrow("being sent to Tally");
   posting = false;
   await u.updateNow();
-  expect(calls).toEqual(["download", "install", "stop"]);
+  expect(calls).toEqual(["download", "hold", "install", "stop"]);
+});
+
+test("the updater is not started while an accepted change is still being sent", async () => {
+  const u = updater();
+  await u.check();
+  const post = Promise.withResolvers<void>();
+  running = post.promise;
+  const installing = u.installWhenSafe();
+  await Bun.sleep(10);
+  expect(calls).toEqual(["download", "hold"]);
+  expect(u.status().state).toBe("installing");
+  post.resolve();
+  await installing;
+  expect(calls).toEqual(["download", "hold", "install", "stop"]);
+});
+
+test("changes are accepted again when the updater cannot be started", async () => {
+  const u = updater("1.0.0", {
+    ...engine,
+    install: () => {
+      throw new Error("blocked");
+    },
+  });
+  await u.check();
+  await u.installWhenSafe();
+  expect(calls).toEqual(["download", "hold", "release"]);
+  expect(u.status().state).toBe("failed");
 });
 
 test("with automatic updates off, nothing happens until asked", async () => {
@@ -98,7 +132,7 @@ test("with automatic updates off, nothing happens until asked", async () => {
   await u.installWhenSafe();
   expect(calls).toEqual([]);
   await u.updateNow();
-  expect(calls).toEqual(["download", "install", "stop"]);
+  expect(calls).toEqual(["download", "hold", "install", "stop"]);
 });
 
 test("a refused or interrupted download installs nothing", async () => {
@@ -127,7 +161,7 @@ test("a version that did not install is not tried again by itself", async () => 
   await u.check();
   expect(calls).toEqual(["tidy"]);
   await u.updateNow();
-  expect(calls).toEqual(["tidy", "download", "install", "stop"]);
+  expect(calls).toEqual(["tidy", "download", "hold", "install", "stop"]);
 });
 
 test("after a good install the record is cleared", () => {

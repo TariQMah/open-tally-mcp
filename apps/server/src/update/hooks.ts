@@ -4,6 +4,7 @@
  * its own library does for these, so they are handled here without loading it.
  */
 import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 import { showMessage } from "../desktop.ts";
 import { dataDir } from "../paths.ts";
@@ -24,6 +25,9 @@ const STOP_BRIDGES =
 
 export async function runHook(event: string): Promise<void> {
   const data = dataDir();
+  // Velopack starts hooks in the folder it is about to replace or remove, and a message box left
+  // open by the uninstall would keep that folder in use.
+  process.chdir(tmpdir());
   if (event === "--veloapp-install" || event === "--veloapp-updated") {
     const install = findInstall();
     if (!install) return;

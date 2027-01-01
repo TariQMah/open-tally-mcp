@@ -1,4 +1,5 @@
 /** The background process. */
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Hono } from "hono";
@@ -52,6 +53,7 @@ const FIRST_UPDATE_CHECK_MS = 10_000;
 export async function serve(options: ServeOptions): Promise<void> {
   const dir = dataDir();
   const note = logFile(dir);
+  leaveInstallFolder(dir);
   try {
     await start(dir, note, options);
   } catch (failure) {
@@ -64,6 +66,16 @@ export async function serve(options: ServeOptions): Promise<void> {
     if (Bun.isStandaloneExecutable && !headless()) showMessage(message);
     process.exit(1);
   }
+}
+
+/**
+ * Programs started from here (the browser, a message box) get this process's working folder, and
+ * Windows cannot replace or remove a folder that is one. So the installed program leaves its own.
+ */
+function leaveInstallFolder(dir: string): void {
+  if (!findInstall()) return;
+  mkdirSync(dir, { recursive: true });
+  process.chdir(dir);
 }
 
 async function start(
@@ -114,6 +126,11 @@ async function start(
         core.changes.idle().then(() => true),
         Bun.sleep(100).then(() => false),
       ])),
+    holdChanges: async () => {
+      const release = core.changes.hold();
+      await core.changes.idle();
+      return release;
+    },
     // Later, so that the reply to "Update now" leaves first.
     stop: () => setTimeout(() => void stop(), 500),
     startAtLogin: (on) => (install ? setStartAtLogin(on, install.exe) : Promise.resolve(false)),
@@ -175,11 +192,14 @@ async function start(
     stopping = true;
     note("Stopping.");
     void held.stop();
-    // Requests already here get their replies. A post cut off after all this is looked up in
-    // Tally at the next start. A stream an AI app keeps open would never end, hence the limit.
+    // Nothing new is sent to Tally, and what is being sent finishes (Tally requests have their
+    // own time limits). Should Windows end the program first, the post is looked up at next start.
+    core.changes.hold();
+    // Requests already here get their replies. A stream an AI app keeps open would never end,
+    // hence the limit.
     const deadline = Date.now() + 10_000;
     while (held.pendingRequests > 0 && Date.now() < deadline) await Bun.sleep(100);
-    await Promise.race([core.changes.idle(), Bun.sleep(20_000)]);
+    await core.changes.idle();
     await held.stop(true);
     removeConnection(process.pid, dir);
     core.db.close();

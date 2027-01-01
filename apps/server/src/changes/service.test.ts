@@ -68,6 +68,20 @@ describe("drafts and approval", () => {
     ]);
   });
 
+  test("while an update is starting, nothing new is sent, and what was accepted still is", async () => {
+    const draft = await pending();
+    const second = await pending(create({ narration: "Second", date: "2026-04-03" }));
+    const accepted = approve(draft);
+    const release = h.core.changes.hold();
+    await expect(approve(second)).rejects.toMatchObject({ status: 503 });
+    expect((await submit(create())).status).toBe("refused");
+    await h.core.changes.idle();
+    expect((await accepted).status).toBe("posted");
+    expect(imports(h.fake)).toBe(1);
+    release();
+    expect((await approve(second)).status).toBe("posted");
+  });
+
   test("a double click, two tabs, or many approvals post once", async () => {
     const draft = await pending();
     const results = await Promise.allSettled([approve(draft), approve(draft), approve(draft)]);
