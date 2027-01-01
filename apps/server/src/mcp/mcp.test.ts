@@ -472,14 +472,56 @@ describe("names with an emoji or a joiner", () => {
           amount: 5,
         });
         expect(t.submitted[0]?.request).toMatchObject({ after: { lines: [{ ledger: name }, {}] } });
-        // With nothing hidden, the name as the user may type it finds it too.
-        if (!hide) {
-          expect(await ok("get_ledger_statement", { ledger: name })).toContain("Opening balance");
-        }
+        // The name as the user may type it finds it too.
+        expect(await ok("get_ledger_statement", { ledger: name })).toContain("Opening balance");
+        expect(await ok("find_master", { query: name })).toContain("Details of");
         expect(await ok("find_master", { query: "पक\u094D\u200Dष Traders" })).toContain(hindi.name);
       }
     } finally {
       for (const added of [ledger, hindi]) t.fake.ledgers.splice(t.fake.ledgers.indexOf(added), 1);
+    }
+  });
+});
+
+describe("ledgers that look the same", () => {
+  const plain = "Tea Stall";
+  const marked = "Tea\u{E0069} Stall";
+  const other = "Tea\u{E0067} Stall";
+
+  test("the exact name wins, and otherwise none is picked", async () => {
+    const added = [marked, other].map((n) => t.fake.addLedger(n, "Indirect Expenses"));
+    const pay = () =>
+      call("save_voucher", {
+        type: "payment",
+        date: "2026-06-02",
+        debit_ledger: plain,
+        credit_ledger: "Cash",
+        amount: 5,
+      });
+    try {
+      for (const hide of [false, true]) {
+        t.settings.hideSensitive = hide;
+        t.submitted.length = 0;
+        const more = "More than one ledger looks like";
+        expect(await fails("get_ledger_statement", { ledger: plain })).toContain(more);
+        expect((await pay()).text).toContain(more);
+        const found = await ok("find_master", { query: plain });
+        expect(found).toContain(more);
+        expect(found).not.toContain("Details of");
+        expect(t.submitted).toHaveLength(0);
+      }
+      added.push(t.fake.addLedger(plain, "Indirect Expenses"));
+      for (const hide of [false, true]) {
+        t.settings.hideSensitive = hide;
+        t.submitted.length = 0;
+        expect(await ok("find_master", { query: plain })).toContain("Details of");
+        await pay();
+        expect(t.submitted[0]?.request).toMatchObject({
+          after: { lines: [{ ledger: plain }, {}] },
+        });
+      }
+    } finally {
+      for (const ledger of added) t.fake.ledgers.splice(t.fake.ledgers.indexOf(ledger), 1);
     }
   });
 });

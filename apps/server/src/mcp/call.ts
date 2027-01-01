@@ -1,6 +1,7 @@
 /** What a tool gets for one call, and the lookups every tool shares. */
 import type { CompanyInfo, LedgerInfo, ReadOptions, TallyClient, VoucherDetail } from "@otm/tally";
 import { similarity } from "@otm/tally";
+import { oneLine } from "@otm/shared";
 
 import type { AppContext, ChangeOrigin } from "../changes/types.ts";
 import { ToolError } from "./errors.ts";
@@ -73,7 +74,8 @@ export function nearNames(
 
 /**
  * The item meant by `wanted`: by name ignoring capitals and outer spaces, by alias, or by the name
- * as it was shown with private parts hidden. Never a guess.
+ * as it is shown, without characters that cannot be seen and with private parts hidden. A name as
+ * Tally holds it wins, unless part of it is private. Never a guess.
  */
 export function findNamed<T extends { name: string; aliases?: string[] }>(
   call: Call,
@@ -81,21 +83,28 @@ export function findNamed<T extends { name: string; aliases?: string[] }>(
   wanted: string,
   kind: string,
 ): T {
+  const { shown } = call;
   const exact = wanted.toLowerCase();
   const loose = exact.trim();
-  const seen = matchedAs(call);
+  const asked = oneLine(wanted).trim().toLowerCase();
+  /** Whether a name may be compared as Tally holds it: nothing of it is hidden from the AI. */
+  const open = (name: string): boolean => !shown.hide || shown.clean(name) === oneLine(name);
+  const held = (name: string): string => (open(name) ? name.toLowerCase() : "");
+  const seen = (name: string): string => shown.clean(name).trim().toLowerCase();
   const found = [
-    items.filter((i) => seen(i.name).toLowerCase() === exact),
-    items.filter((i) => seen(i.name).trim().toLowerCase() === loose),
-    items.filter((i) => i.aliases?.some((a) => seen(a).trim().toLowerCase() === loose)),
-    items.filter((i) => call.shown.clean(i.name).trim().toLowerCase() === loose),
-    items.filter((i) => i.aliases?.some((a) => call.shown.clean(a).trim().toLowerCase() === loose)),
+    items.filter((i) => held(i.name) === exact),
+    items.filter((i) => held(i.name).trim() === loose),
+    items.filter((i) => i.aliases?.some((a) => held(a).trim() === loose)),
+    items.filter((i) => seen(i.name) === asked),
+    items.filter((i) => i.aliases?.some((a) => seen(a) === asked)),
   ].find((matches) => matches.length > 0);
   if (found?.length === 1 && found[0]) return found[0];
-  if (found && call.shown.hide) {
+  if (found) {
+    const why = found.every((i) => open(i.name))
+      ? `looks like "${wanted}"`
+      : `is shown as "${wanted}", as private details are hidden`;
     throw new ToolError(
-      `More than one ${kind} is shown as "${wanted}", as private details are hidden. Ask the ` +
-        "user to give one of them another name in Tally.",
+      `More than one ${kind} ${why}. Ask the user to give one of them another name in Tally.`,
     );
   }
   const near = nearNames(

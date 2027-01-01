@@ -1,5 +1,5 @@
 /** The tools that only read. */
-import { resolveMode, type Mode, type VoucherLine } from "@otm/shared";
+import { oneLine, resolveMode, type Mode, type VoucherLine } from "@otm/shared";
 import type { LedgerInfo, ReportLine, VoucherDetail, VoucherSummary } from "@otm/tally";
 
 import {
@@ -203,12 +203,14 @@ const findMaster: Tool = {
             ? (["voucherType"] as const)
             : (["ledger", "group", "voucherType"] as const);
     const view = (name: string): string => shown.clean(name);
-    let matches = await call.tally.findMaster(company, query, { kinds: [...kinds], view });
+    // As names are shown, so characters that cannot be seen do not count.
+    const asked = oneLine(query);
+    let matches = await call.tally.findMaster(company, asked, { kinds: [...kinds], view });
     let heading = "Best matches first:";
     const close = (m: { score: number }): boolean => m.score >= CLOSE_MATCH;
     if (kind !== undefined && !matches.some(close)) {
       // A model can pick the wrong kind: say what the name is instead of "nothing".
-      const any = await call.tally.findMaster(company, query, { view });
+      const any = await call.tally.findMaster(company, asked, { view });
       if (matches.length === 0 ? any.length > 0 : any.some(close)) {
         heading =
           `No ${kind.replace("_", " ")} is ${matches.length === 0 ? "like" : "close to"} ` +
@@ -220,16 +222,24 @@ const findMaster: Tool = {
       return `Nothing is like "${shown.clean(query)}". Try a shorter part of the name.`;
     }
     const exact = matches.filter((m) => m.score === 1 && m.kind === "ledger");
-    const [only, second] = exact;
-    const details =
-      only && !second
-        ? await ledgerDetails(
-            call,
-            company,
-            // By its name in Tally, which is not what the AI may have to use for it.
-            (await call.tally.ledgers(company)).find((l) => l.name === only.name)!,
-          )
-        : "";
+    // The name as Tally holds it wins over others that only look like it.
+    const held = exact.find(
+      (m) =>
+        (!shown.hide || view(m.name) === oneLine(m.name)) &&
+        m.name.toLowerCase() === query.toLowerCase(),
+    );
+    const only = held ?? (exact.length === 1 ? exact[0] : undefined);
+    const alike = new Set(exact.map((m) => view(m.name).trim().toLowerCase())).size < exact.length;
+    let details = "";
+    if (only) {
+      // By its name in Tally, which is not what the AI may have to use for it.
+      const ledger = (await call.tally.ledgers(company)).find((l) => l.name === only.name)!;
+      details = await ledgerDetails(call, company, ledger);
+    } else if (alike) {
+      details =
+        `More than one ledger looks like "${view(asked)}". Ask the user to give one of them ` +
+        "another name in Tally.";
+    }
     return lines(
       heading,
       ...matches.map((m) => {
