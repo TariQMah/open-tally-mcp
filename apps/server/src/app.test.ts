@@ -11,8 +11,10 @@ import {
 import { Hono } from "hono";
 
 import { createApp } from "./app.ts";
+import { Auth } from "./auth.ts";
 import { PROOF_PATH, proofOf } from "./connection.ts";
 import { harness, PORT, voucher, type Harness } from "./testing.ts";
+import { SecretStore } from "./store/secrets.ts";
 import { embeddedWebFiles } from "./web.ts";
 
 let h: Harness;
@@ -410,6 +412,46 @@ test("wrong PINs lock, even when sent all at once", async () => {
   expect(locked).toHaveLength(7);
   await expect(h.core.auth.requirePin("1234")).rejects.toMatchObject({ status: 429 });
 });
+
+test("each further round of wrong PINs locks twice as long, up to a day", async () => {
+  let now = 1_000_000_000;
+  const secrets = new SecretStore(h.core.db.sqlite);
+  const auth = new Auth(h.core.db, secrets, () => now);
+  await auth.changePin({ newPin: "1234" });
+  const round = async (): Promise<string> => {
+    for (let i = 0; i < 5; i++) {
+      await expect(auth.requirePin("0000")).rejects.toMatchObject({ status: 403 });
+    }
+    return auth.requirePin("1234").then(
+      () => "",
+      (error: Error) => error.message.replace("Too many wrong PINs. Try again in ", ""),
+    );
+  };
+  const waits: string[] = [];
+  for (let i = 0; i < 9; i++) {
+    waits.push(await round());
+    now += 24 * 60 * 60 * 1000;
+  }
+  expect(waits).toEqual([
+    "15 minutes.",
+    "30 minutes.",
+    "60 minutes.",
+    "2 hours.",
+    "4 hours.",
+    "8 hours.",
+    "16 hours.",
+    "24 hours.",
+    "24 hours.",
+  ]);
+  // The right PIN starts the count again.
+  await auth.requirePin("1234");
+  expect(await round()).toBe("15 minutes.");
+
+  // As stored before locks were counted.
+  secrets.set("pin_attempts", JSON.stringify({ count: 4, lockedUntil: 0 }));
+  await expect(auth.requirePin("0000")).rejects.toMatchObject({ status: 403 });
+  await expect(auth.requirePin("1234")).rejects.toThrow("15 minutes");
+}, 30_000);
 
 test.each(["dist/", "web/dist/"])("finds web files embedded under %p", (prefix) => {
   const files = embeddedWebFiles([new File(["js"], `${prefix}assets/a.js`), new Blob(["other"])]);

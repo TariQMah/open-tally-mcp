@@ -11,7 +11,9 @@ export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 const CODE_MS = 2 * 60 * 1000;
 const MAX_CODES = 20;
 const PIN_TRIES = 5;
+/** The first lock. Each further round of wrong tries doubles it, up to the longest. */
 const PIN_LOCK_MS = 15 * 60 * 1000;
+const PIN_LONGEST_LOCK_MS = 24 * 60 * 60 * 1000;
 
 export const newToken = (): string => randomBytes(32).toString("base64url");
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
@@ -29,7 +31,19 @@ export class PinError extends Error {
   }
 }
 
-const AttemptsSchema = z.object({ count: z.int(), lockedUntil: z.number() });
+const AttemptsSchema = z.object({
+  count: z.int(),
+  lockedUntil: z.number(),
+  /** Locks since the last correct PIN. Absent in data from before this was counted. */
+  locks: z.int().nonnegative().default(0),
+});
+
+/** "15 minutes", or from two hours on "3 hours". */
+function wait(ms: number): string {
+  const minutes = Math.ceil(ms / 60_000);
+  if (minutes >= 120) return `${Math.ceil(minutes / 60)} hours`;
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
 
 export class Auth {
   /** Unused sign-in codes (hashed) and when they expire. */
@@ -85,15 +99,15 @@ export class Auth {
     return this.secrets.get("pin_hash") !== null;
   }
 
-  /** Passes when no PIN is set. Five wrong tries lock the PIN for a while. */
+  /** Passes when no PIN is set. Five wrong tries lock the PIN, each time for longer. */
   async requirePin(pin: string | undefined): Promise<void> {
     const hash = this.secrets.get("pin_hash");
     if (hash === null) return;
     if (pin === undefined) throw new PinError(403, "Enter the approval PIN.");
     const attempts = this.#attempts();
     if (attempts.lockedUntil > this.now()) {
-      const minutes = Math.ceil((attempts.lockedUntil - this.now()) / 60_000);
-      throw new PinError(429, `Too many wrong PINs. Try again in ${minutes} minutes.`);
+      const left = wait(attempts.lockedUntil - this.now());
+      throw new PinError(429, `Too many wrong PINs. Try again in ${left}.`);
     }
     // Counted before checking, so many requests at once cannot get extra tries.
     const count = attempts.count + 1;
@@ -102,7 +116,10 @@ export class Auth {
       "pin_attempts",
       JSON.stringify({
         count: locked ? 0 : count,
-        lockedUntil: locked ? this.now() + PIN_LOCK_MS : 0,
+        lockedUntil: locked
+          ? this.now() + Math.min(PIN_LOCK_MS * 2 ** attempts.locks, PIN_LONGEST_LOCK_MS)
+          : 0,
+        locks: attempts.locks + (locked ? 1 : 0),
       }),
     );
     if (!(await Bun.password.verify(pin, hash))) throw new PinError(403, "The PIN is not right.");
@@ -124,7 +141,7 @@ export class Auth {
 
   #attempts(): z.infer<typeof AttemptsSchema> {
     const stored = this.secrets.get("pin_attempts");
-    if (stored === null) return { count: 0, lockedUntil: 0 };
+    if (stored === null) return { count: 0, lockedUntil: 0, locks: 0 };
     return AttemptsSchema.parse(JSON.parse(stored));
   }
 }
