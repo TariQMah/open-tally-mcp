@@ -44,7 +44,7 @@ export const STATUS_LABELS: Record<Draft["status"], string> = {
   posted: "Saved in Tally",
   rejected: "Rejected",
   failed: "Not saved",
-  unknown: "Check in Tally",
+  unknown: "Not finished",
 };
 
 export const MODE_LABELS: Record<Mode, string> = {
@@ -121,7 +121,7 @@ export const statusTone = (draft: Draft): string =>
 export const LOG_OUTCOME_LABELS: Record<LogEntry["outcome"], string> = {
   posted: "Saved in Tally",
   failed: "Not saved",
-  unknown: "Not confirmed",
+  unknown: "Not finished",
   rejected: "Rejected",
 };
 export const logOutcomeLabel = (entry: LogEntry): string =>

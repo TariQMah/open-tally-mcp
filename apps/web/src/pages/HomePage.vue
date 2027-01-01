@@ -76,7 +76,7 @@ const tasks = computed<Task[]>(() => {
       tone: "warning",
       icon: TriangleAlert,
       title: unsure === 1 ? "1 entry was not finished" : `${unsure} entries were not finished`,
-      text: "Tally stopped answering while saving. Look before entering anything again.",
+      text: "Tally stopped answering while saving. Check in Tally before entering anything again.",
       to: "/approvals",
       action: "Look now",
     });

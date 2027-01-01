@@ -314,7 +314,7 @@ watch(
       @retry="store.refresh()"
     >
       <section v-if="unsure.length" aria-labelledby="unsure">
-        <h2 id="unsure">Not finished: please look at these</h2>
+        <h2 id="unsure">Not finished: check in Tally</h2>
         <DraftCard
           v-for="draft in unsure"
           :key="draft.id"

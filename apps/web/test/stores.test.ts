@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { logDecision, logOutcomeLabel, logOutcomeTone } from "../src/lib/format.ts";
+import type { Draft, LogEntry } from "@otm/shared";
+
+import { logDecision, logOutcomeLabel, logOutcomeTone, statusLabel } from "../src/lib/format.ts";
 import { useCompaniesStore } from "../src/stores/companies.ts";
 import { useLogStore } from "../src/stores/log.ts";
 import { useSessionStore } from "../src/stores/session.ts";
@@ -97,6 +99,12 @@ describe("notes, settings and log", () => {
       "Not saved",
     ]);
     expect([first!, second!].map(logOutcomeTone)).toEqual(["unknown", "posted"]);
+  });
+
+  test("calls an entry that is not finished by one name everywhere", () => {
+    const entry = { outcome: "unknown", savedDifferently: false } as LogEntry;
+    const draft = { status: "unknown", tallyResult: null } as Draft;
+    expect([logOutcomeLabel(entry), statusLabel(draft)]).toEqual(["Not finished", "Not finished"]);
   });
 
   test("shows a rejected record as such, and can filter for it", async () => {
