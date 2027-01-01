@@ -546,7 +546,7 @@ describe("saving", () => {
     const base = { type: "payment", date: "2026-04-01", amount: 10 };
     expect(
       await fails("save_voucher", { ...base, debit_ledger: "Cash", credit_ledger: "Rent" }),
-    ).toContain("swap");
+    ).toStartWith("NOT SAVED. Open Tally MCP stopped this, and nothing was sent to Tally. In a");
     expect(
       await fails("save_voucher", { ...base, debit_ledger: "Rnt", credit_ledger: "Cash" }),
     ).toContain('Did you mean "Rent"');
@@ -560,7 +560,10 @@ describe("saving", () => {
           { ledger: "Sales", credit: 90 },
         ],
       }),
-    ).toContain("differ by ₹10.00");
+    ).toStartWith(
+      "NOT SAVED. Open Tally MCP stopped this, and nothing was sent to Tally. Debits (₹100.00) " +
+        "and credits (₹90.00) differ by ₹10.00.",
+    );
     expect(t.submitted).toHaveLength(0);
   });
 

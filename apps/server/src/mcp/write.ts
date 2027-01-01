@@ -54,6 +54,9 @@ const PARTY_GROUPS = ["Sundry Debtors", "Sundry Creditors"];
 
 const write = { readOnlyHint: false, openWorldHint: false };
 
+/** Said for our own checks, so that a model does not report that Tally refused. */
+const STOPPED = "NOT SAVED. Open Tally MCP stopped this, and nothing was sent to Tally.";
+
 /** Text that will be written to Tally. A hidden value sent back would overwrite the real one. */
 function written(args: Args, key: string): string | undefined {
   const value = args.text(key);
@@ -126,7 +129,7 @@ async function submit(call: Call, request: ChangeRequest, summary: string[]): Pr
   if (outcome.status === "refused") {
     throw new ToolError(
       [
-        "NOT SAVED. Nothing was sent to Tally. Fix these and call again:",
+        `${STOPPED} Fix these and call again:`,
         ...messages(call, outcome.messages, "error"),
         ...messages(call, outcome.messages, "warning"),
       ].join("\n"),
@@ -261,21 +264,24 @@ function keptBills(line: VoucherLine, old: VoucherLine): BillReference[] | undef
 /** Which way the money must go for each voucher type. Catches a swapped debit and credit. */
 function checkDirection(books: Books, type: VoucherType, lines: VoucherLine[]): void {
   const money = (line: VoucherLine) => books.under(line.ledger, CASH_GROUPS);
+  const refuse = (why: string): never => {
+    throw new ToolError(`${STOPPED} ${why}`);
+  };
   const swapped = " Did you swap debit and credit, or choose the wrong voucher type?";
   if (type === "payment" && !lines.some((l) => l.side === "credit" && money(l))) {
-    throw new ToolError(
+    refuse(
       "In a payment, money goes out of a cash or bank ledger, so that ledger must be the credit." +
         swapped,
     );
   }
   if (type === "receipt" && !lines.some((l) => l.side === "debit" && money(l))) {
-    throw new ToolError(
+    refuse(
       "In a receipt, money comes into a cash or bank ledger, so that ledger must be the debit." +
         swapped,
     );
   }
   if (type === "contra" && !lines.every(money)) {
-    throw new ToolError(
+    refuse(
       "A contra only moves money between cash and bank ledgers. Use a payment, receipt or journal.",
     );
   }
@@ -471,7 +477,7 @@ const saveVoucher: Tool = {
       ...(reference === undefined ? {} : { reference }),
     });
     if (!parsed.success) {
-      throw new ToolError(`NOT SAVED. ${parsed.error.issues.map((i) => i.message).join(" ")}`);
+      throw new ToolError(`${STOPPED} ${parsed.error.issues.map((i) => i.message).join(" ")}`);
     }
     const after = parsed.data;
     if (before && Bun.deepEquals(VoucherSchema.parse(before), after)) {
@@ -625,7 +631,7 @@ const saveMaster: Tool = {
     });
     if (!parsed.success) {
       const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
-      throw new ToolError(`NOT SAVED. ${problems.join(" ")}`);
+      throw new ToolError(`${STOPPED} ${problems.join(" ")}`);
     }
     const after = parsed.data;
     if (present !== undefined && Bun.deepEquals(LedgerSchema.parse(base), after)) {
