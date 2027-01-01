@@ -22,6 +22,14 @@ describe("dates typed day first", () => {
     expect(read("")).toBe("");
   });
 
+  test("a day and month stay in the financial year of the date already there", () => {
+    expect(read("1-4", "2027-01-01")).toBe("2026-04-01");
+    expect(read("15-1", "2026-12-15")).toBe("2027-01-15");
+    expect(read("31-3", "2027-04-15")).toBe("2028-03-31");
+    expect(read("29-2", "2027-05-01")).toBe("2028-02-29");
+    expect(read("29-2", "2028-05-01")).toBe("invalid");
+  });
+
   test("says when it is not a date", () => {
     for (const text of ["31-4-27", "29-2-27", "1-13-27", "0", "1-4-202", "apr", "1-4-27-9", "x"]) {
       expect(read(text)).toBe("invalid");

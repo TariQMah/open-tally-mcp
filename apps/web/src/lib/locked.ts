@@ -17,9 +17,16 @@ export interface Lock {
   intact: boolean;
 }
 
+const name = (ledger: string): string => ledger.trim().toLowerCase();
+
 const same = (a: LineForm, b: LineForm): boolean =>
-  JSON.stringify([a.ledger.trim(), a.debit, a.credit, a.bank, a.bills]) ===
-  JSON.stringify([b.ledger.trim(), b.debit, b.credit, b.bank, b.bills]);
+  JSON.stringify([name(a.ledger), a.debit, a.credit, a.bank, a.bills]) ===
+  JSON.stringify([name(b.ledger), b.debit, b.credit, b.bank, b.bills]);
+
+const take = <T>(list: T[], test: (item: T) => boolean): T | null => {
+  const index = list.findIndex(test);
+  return index < 0 ? null : list.splice(index, 1)[0]!;
+};
 
 /** For each line of the form, its lock or `null`. */
 export function lineLocks(
@@ -28,21 +35,27 @@ export function lineLocks(
   locked: readonly LockedLedger[] | undefined,
 ): (Lock | null)[] {
   if (!before || !locked?.length) return lines.map(() => null);
-  const reasons = new Map(locked.map((item) => [item.ledger.trim(), item.reason]));
-  const free = toVoucherForm(before).lines.filter((line) => reasons.has(line.ledger.trim()));
-  // Exact matches are claimed first, so that two lines of one ledger are not crossed over.
-  const exact = lines.map((line) => {
-    const index = free.findIndex((old) => same(old, line));
-    return index < 0 ? null : free.splice(index, 1)[0]!;
+  /** The old lines that must stay, and the others. A lock names its line, or else its ledger. */
+  const fixed: { line: LineForm; reason: string }[] = [];
+  const other: LineForm[] = [];
+  toVoucherForm(before).lines.forEach((line, at) => {
+    const lock = locked.find((item) =>
+      item.line === undefined ? name(item.ledger) === name(line.ledger) : item.line === at,
+    );
+    if (lock) fixed.push({ line, reason: lock.reason ?? LOCKED_REASON });
+    else other.push(line);
   });
+  // Exact matches are claimed first, so that two lines of one ledger are not crossed over.
+  const exact = lines.map((line) => take(fixed, (old) => same(old.line, line)));
+  // A line that is an unchanged free line is not mistaken for a changed fixed one.
+  const untouched = lines.map(
+    (line, i) => !exact[i] && take(other, (old) => same(old, line)) !== null,
+  );
   return lines.map((line, i) => {
-    let original = exact[i];
-    if (!original) {
-      const index = free.findIndex((old) => old.ledger.trim() === line.ledger.trim());
-      if (index >= 0) original = free.splice(index, 1)[0]!;
-    }
-    if (!original) return null;
-    const reason = reasons.get(original.ledger.trim()) ?? LOCKED_REASON;
-    return { reason, original, intact: !!exact[i] };
+    const found =
+      exact[i] ??
+      (untouched[i] ? null : take(fixed, (old) => name(old.line.ledger) === name(line.ledger)));
+    if (!found) return null;
+    return { reason: found.reason, original: found.line, intact: !!exact[i] };
   });
 }

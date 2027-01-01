@@ -53,9 +53,16 @@ function monthOf(text: string): number | null {
   return index < 0 ? null : index + 1;
 }
 
+/** The year in which `month` falls within the financial year (April to March) of `date`. */
+function financialYear(date: Ymd, month: number): number {
+  const start = date.month >= 4 ? date.year : date.year - 1;
+  return month >= 4 ? start : start + 1;
+}
+
 /**
  * Accepts 1-4-27, 1/4/2027, 1.4.27, 1 Apr 2027, 1-4 and just 1. What is left out is taken from
- * `base`, the date already there. An empty box gives an empty date.
+ * `base`, the date already there: a day alone stays in its month, and a day and month stay in its
+ * financial year, as in Tally. An empty box gives an empty date.
  */
 export function parseDate(text: string, base: string): DateResult {
   const clean = text.trim().toLowerCase();
@@ -68,7 +75,7 @@ export function parseDate(text: string, base: string): DateResult {
   if (parts.length > 3 || !/^\d{1,2}$/.test(dayText)) return { ok: false, error: HELP };
   const month = monthText === undefined ? from.month : monthOf(monthText);
   if (month === null) return { ok: false, error: HELP };
-  let year = from.year;
+  let year = monthText === undefined ? from.year : financialYear(from, month);
   if (yearText !== undefined) {
     if (!/^(\d{2}|\d{4})$/.test(yearText)) {
       return { ok: false, error: "Type the year with two or four digits." };

@@ -182,7 +182,7 @@ async function reject(): Promise<void> {
               outline
               no-caps
               label="Use the new version"
-              @click="store.cancelEdit(draft.id)"
+              @click="store.useNewVersion(draft.id)"
             />
             <q-btn
               v-if="waiting"

@@ -30,4 +30,33 @@ describe("lines that must stay", () => {
     expect(lock.original.debit).toBe("10.00");
     expect(lock.reason).toContain("GST");
   });
+
+  test("are only the line named, when a ledger is on two lines", () => {
+    const twice = VoucherSchema.parse({
+      type: "journal",
+      date: "2027-04-01",
+      lines: [
+        { ledger: "Freight", side: "debit", amountPaise: 1000 },
+        { ledger: "Freight", side: "debit", amountPaise: 500 },
+        { ledger: "Cash", side: "credit", amountPaise: 1500 },
+      ],
+    });
+    const locked = [{ ledger: "Freight", line: 1 }];
+    const form = toVoucherForm(twice);
+    expect(lineLocks(form.lines, twice, locked).map((lock) => lock?.intact)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
+    form.lines[1]!.debit = "6.00";
+    const locks = lineLocks(form.lines, twice, locked);
+    expect(locks[0]).toBeNull();
+    expect(locks[1]).toMatchObject({ intact: false });
+  });
+
+  test("ignore the case of the ledger name, as the app does", () => {
+    const form = toVoucherForm(before);
+    form.lines[0]!.ledger = "freight";
+    expect(lineLocks(form.lines, before, [{ ledger: "Freight", line: 0 }])[0]?.intact).toBe(true);
+  });
 });

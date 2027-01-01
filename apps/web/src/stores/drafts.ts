@@ -248,6 +248,7 @@ export const useDraftsStore = defineStore("drafts", () => {
     for (const id of ids) {
       if (!canApprove(id) && !canFinish(id)) {
         const message = "Skipped: it changed or is no longer waiting. Open it and check again.";
+        notices.value[id] = { kind: "warning", text: `Nothing was posted. ${message}` };
         results.push({ id, outcome: { ok: false, message, stop: false } });
         continue;
       }
@@ -310,8 +311,14 @@ export const useDraftsStore = defineStore("drafts", () => {
     rejecting.value[id] = true;
   }
 
+  /** A version that arrived while editing still has to be checked. */
   function cancelEdit(id: string): void {
     delete editing.value[id];
+  }
+
+  /** The user chose the version shown above their edit. */
+  function useNewVersion(id: string): void {
+    cancelEdit(id);
     markSeen(id);
   }
 
@@ -437,6 +444,7 @@ export const useDraftsStore = defineStore("drafts", () => {
     reject,
     startEdit,
     cancelEdit,
+    useNewVersion,
     keepMine,
     saveEdit,
     dismiss,

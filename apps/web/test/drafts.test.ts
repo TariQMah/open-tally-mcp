@@ -66,6 +66,32 @@ describe("waiting entries", () => {
     expect((await store.approve("d1")).ok).toBe(true);
   });
 
+  test("cancelling an edit does not count as checking a newer version", async () => {
+    const { store, changeElsewhere } = await ready();
+    store.toggle("d1");
+    store.startEdit("d1");
+    changeElsewhere("d1");
+    await store.refresh();
+    store.cancelEdit("d1");
+    expect(store.canApprove("d1")).toBe(false);
+    expect(store.changedSinceSeen("d1")).toBe(true);
+    store.startEdit("d1");
+    changeElsewhere("d1");
+    await store.refresh();
+    store.useNewVersion("d1");
+    expect(store.canApprove("d1")).toBe(true);
+  });
+
+  test("says which entry was left out of a bulk approval", async () => {
+    const { api, store, changeElsewhere } = await ready();
+    store.toggle("d1");
+    changeElsewhere("d1");
+    await store.refresh();
+    await store.approveMany(["d1"]);
+    expect(api.state.approvals).toEqual([]);
+    expect(store.notices["d1"]?.text).toContain("Nothing was posted");
+  });
+
   test("pressing approve twice sends one request", async () => {
     const { api, store } = await ready();
     store.toggle("d1");
