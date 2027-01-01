@@ -41,7 +41,8 @@ Older entries that point elsewhere
 - On Windows it closes the server's stdin, then ends its process tree after 300 ms if still running (same page).
 - Skills: `~/.claude/skills/<name>/SKILL.md`, picked up without restart
   ([skills](https://code.claude.com/docs/en/skills)). `CLAUDE_CONFIG_DIR` moves the `.claude` folder
-  ([settings](https://code.claude.com/docs/en/settings)). **Not verified:** where `.claude.json` goes then, and
+  ([settings](https://code.claude.com/docs/en/settings)). Seen with the real command (2.1.358, Linux): with
+  `CLAUDE_CONFIG_DIR` set, `.claude.json` is inside that folder, otherwise in the home folder. **Not verified:**
   whether a running session sees a new server without restart (tell users to restart).
 - Recommendation: use the `claude` command when `claude.exe` is found. Claude Code rewrites `~/.claude.json` while
   running, so its own command is safer than editing. Avoid passing JSON through the npm `.cmd` shim.
@@ -97,20 +98,25 @@ different package name and must not match). Claude Code: `~/.claude.json` or `cl
 Windsurf is now Devin Desktop; its [MCP page](https://docs.devin.ai/desktop/cascade/mcp) gives no Windows path or
 format, so **leave it out until verified**.
 
-## Design agreed so far, still to build
+## How it works (`apps/server/src/connect`)
 
-1. `apps/server/src/connect`, with every folder and process runner injected, so tests never touch real settings.
-2. Edit JSONC in place (our key only), keeping comments, order, line endings and BOM. Apps that read strict JSON
-   (Claude Desktop, Claude Code, Pi) with a file that is not strict JSON: refuse.
-3. Dated backup beside the file with the same access rights (they can hold secrets), keep a few; atomic write; read
-   back; start again if the file changed.
-4. Our entry under another path: connected, offer repair, keep the user's extra keys. Something else under our name:
-   refuse to overwrite or remove it.
-5. Skills: record hashes of what we wrote; refresh only an untouched copy; remove only an untouched copy. Refresh from
-   `createApi` only when `Bun.isStandaloneExecutable`, so tests never run it.
-6. Shared schema additions (optional fields): `restartNeeded`, `needsRepair`, `snippet` (text to copy).
-7. "Test it": `POST /api/connect/:id/test`, start our own command (never an unknown one), speak JSON-RPC, call
-   `tally_status`, answer `{ ok, message }`.
+- Every folder and process runner is injected, so tests never reach real settings.
+- Settings files are edited in place (our key only), keeping comments, order, line endings and BOM. Apps that read
+  strict JSON (Claude Desktop, Claude Code, Pi) with a file that is not strict JSON are refused.
+- A dated backup with the same access rights (three are kept), then one atomic replace. The file is compared again
+  before every try; a change starts the work over. Refused: read-only, not UTF-8, over 64 MB, or a link to a missing
+  file.
+- Our entry under another path is "connected, repair offered", keeping the user's extra keys. Anything else under our
+  name is never overwritten or removed.
+- Skills (`skill.ts`): `.open-tally-mcp.json` beside the files records their hashes. Only an untouched copy is
+  refreshed or removed; a changed or deleted file counts as touched. Connect installs, Disconnect removes, and the
+  installed program refreshes at start. Content is `SKILL_FILES` from `mcp/skills.ts`.
+- "Test it" (`check.ts`): for an app with a current entry, starts our own command (never one read from a file),
+  initializes, calls `tally_status`, and stops it. 30 s limit; ended if it has not stopped 3 s after its input closes.
+  It proves the program and Tally, **not** that the AI app loaded the entry.
+
+OpenCode also reads `~/.claude/skills`, so with Claude Code connected too it finds two copies of `open-tally`. Not
+checked what it does then.
 
 ## Process tree check (done, 1 January 2027)
 
@@ -128,14 +134,12 @@ breakaway ([process.c](https://github.com/libuv/libuv/blob/v1.x/src/win/process.
 has not been checked. Starting through WMI (`Win32_Process.Create`) survived all three, but needs PowerShell and
 antivirus programs often flag it, so it was not used.
 
-## State at stop
+## State
 
-Done and committed: the go-between fix, and `apps/server/src/connect` (list, connect, disconnect) with the added
-optional fields in the shared `ConnectClient` schema. Its tests pass; access rights copying was also tried on Windows.
+Built: the `/api/connect` routes, connect, repair, disconnect, skills and "Test it", with tests. The bridge test runs
+the real bridge against a stand-in app and a pretend Tally. `claude mcp add-json` and `remove` were run for real
+against a temporary home on Linux, through `Connect`.
 
-Not done: the `/api/connect` routes (still an empty list; use `new Connect()` from `connect/service.ts`, and turn
-`ConnectError` into an HTTP error), skill install and refresh (`skillDir` is in `apps.ts`, nothing uses it), "Test
-it", and running the real `claude mcp add-json` against a temporary folder. No AI app has been tried.
-
-At stop, `bun check` failed only in `changes/service.test.ts`, another agent's unfinished work. No Connect files are
-left uncommitted.
+Not proven: **no AI app has been tried** against our program. Not run on Windows: the `claude.exe` path, "Test it"
+with the installed copy, and the skill refresh of an EXE. Claude Code's command is looked for only in
+`~/.local/bin`; otherwise the file is edited.
