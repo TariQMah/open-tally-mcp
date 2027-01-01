@@ -88,9 +88,17 @@ test("health check answers and unknown paths do not serve the web page", async (
   expect(page.headers.get("x-frame-options")).toBe("DENY");
 });
 
-test("apps connected over HTTP keep working after a restart", () => {
+test("a restart replaces the MCP token and ends every sign-in", async () => {
   const token = h.core.auth.mcpToken;
-  expect(h.restart().auth.mcpToken).toBe(token);
+  const session = h.core.auth.signIn(h.core.auth.createCode()) ?? "";
+  expect(h.core.auth.isSignedIn(session)).toBe(true);
+  // As an earlier build left it.
+  h.core.db.sqlite.query("INSERT INTO secrets (name, value) VALUES ('mcp_token', ?)").run(token);
+  const { auth, db } = h.restart();
+  expect(auth.mcpToken).not.toBe(token);
+  expect(auth.verifyMcpToken(token)).toBe(false);
+  expect(auth.isSignedIn(session)).toBe(false);
+  expect(db.sqlite.query("SELECT * FROM secrets WHERE name = 'mcp_token'").all()).toEqual([]);
 });
 
 test("a sign-in code works once and gives a strict, HttpOnly cookie", async () => {

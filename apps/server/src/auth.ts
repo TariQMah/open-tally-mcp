@@ -41,9 +41,11 @@ export class Auth {
     private readonly secrets: SecretStore,
     private readonly now: () => number = Date.now,
   ) {
-    const stored = secrets.get("mcp_token");
-    this.mcpToken = stored ?? newToken();
-    if (!stored) secrets.set("mcp_token", this.mcpToken);
+    // Both tokens and sign-ins last only as long as the program, so that one that got out is
+    // soon worth nothing. The bridge reads the new MCP token from the app's own file.
+    this.mcpToken = newToken();
+    secrets.remove("mcp_token");
+    db.sqlite.query("DELETE FROM sessions").run();
   }
 
   verifyMcpToken = (token: string): boolean => sameSecret(token, this.mcpToken);
