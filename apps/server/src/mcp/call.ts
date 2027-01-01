@@ -1,5 +1,4 @@
 /** What a tool gets for one call, and the lookups every tool shares. */
-import { stripHidden } from "@otm/shared";
 import type { CompanyInfo, LedgerInfo, ReadOptions, TallyClient, VoucherDetail } from "@otm/tally";
 import { similarity } from "@otm/tally";
 
@@ -37,20 +36,35 @@ export async function findCompany(call: Call, name: string | undefined): Promise
     throw new ToolError(`Several companies are open. Give "company" as one of: ${list}.`);
   }
   const wanted = name.toLowerCase();
+  const seen = matchedAs(call);
   const found = [
-    companies.filter((c) => c.name === name),
-    companies.filter((c) => c.name.toLowerCase() === wanted),
+    companies.filter((c) => seen(c.name) === name),
+    companies.filter((c) => seen(c.name).toLowerCase() === wanted),
     companies.filter((c) => call.shown.clean(c.name).toLowerCase() === wanted),
-    companies.filter((c) => c.name.toLowerCase().includes(wanted)),
+    companies.filter((c) => seen(c.name).toLowerCase().includes(wanted)),
   ].find((matches) => matches.length > 0);
   if (found?.length === 1 && found[0]) return found[0];
   throw new ToolError(`No open company is called "${name}". Open companies: ${list}.`);
 }
 
-/** Names close to `wanted`, for "did you mean". */
-export function nearNames(wanted: string, names: readonly string[], count = 3): string[] {
+/**
+ * What a name from Tally is compared as. With private details hidden, only what the AI is shown:
+ * otherwise a hidden number could be found by trying one digit after another.
+ */
+const matchedAs =
+  (call: Call) =>
+  (name: string): string =>
+    call.shown.hide ? call.shown.clean(name) : name;
+
+/** Names close to `wanted`, for "did you mean". Compared as the AI is shown them. */
+export function nearNames(
+  call: Call,
+  wanted: string,
+  names: readonly string[],
+  count = 3,
+): string[] {
   return names
-    .map((name) => ({ name, score: similarity(wanted, stripHidden(name)) }))
+    .map((name) => ({ name, score: similarity(wanted, call.shown.clean(name)) }))
     .filter((n) => n.score >= 0.3)
     .toSorted((a, b) => b.score - a.score)
     .slice(0, count)
@@ -69,15 +83,23 @@ export function findNamed<T extends { name: string; aliases?: string[] }>(
 ): T {
   const exact = wanted.toLowerCase();
   const loose = exact.trim();
+  const seen = matchedAs(call);
   const found = [
-    items.filter((i) => i.name.toLowerCase() === exact),
-    items.filter((i) => i.name.trim().toLowerCase() === loose),
-    items.filter((i) => i.aliases?.some((a) => a.trim().toLowerCase() === loose)),
+    items.filter((i) => seen(i.name).toLowerCase() === exact),
+    items.filter((i) => seen(i.name).trim().toLowerCase() === loose),
+    items.filter((i) => i.aliases?.some((a) => seen(a).trim().toLowerCase() === loose)),
     items.filter((i) => call.shown.clean(i.name).trim().toLowerCase() === loose),
     items.filter((i) => i.aliases?.some((a) => call.shown.clean(a).trim().toLowerCase() === loose)),
   ].find((matches) => matches.length > 0);
   if (found?.length === 1 && found[0]) return found[0];
+  if (found && call.shown.hide) {
+    throw new ToolError(
+      `More than one ${kind} is shown as "${wanted}", as private details are hidden. Ask the ` +
+        "user to give one of them another name in Tally.",
+    );
+  }
   const near = nearNames(
+    call,
     wanted,
     items.map((i) => i.name),
   ).map((n) => call.shown.text(n));

@@ -501,6 +501,73 @@ describe("hiding private details", () => {
     expect(t.submitted).toHaveLength(0);
   });
 
+  test("a hidden number cannot be found by trying digits", async () => {
+    const name = "Loan A/c No. 556677889900";
+    const ledger = t.fake.addLedger(name, "Indirect Expenses");
+    const entry = t.fake.addVoucher({
+      date: "2026-06-03",
+      type: "Payment",
+      number: "P9",
+      narration: "cheque to account number 998877665544",
+      lines: [
+        { ledger: name, amount: -10_00 },
+        { ledger: "Cash", amount: 10_00 },
+      ],
+    });
+    t.settings.hideSensitive = true;
+    try {
+      // A right guess and a wrong one must look the same, apart from the guess given back.
+      const alike = async (tool: string, field: string, right: string, wrong: string) => {
+        const reply = async (guess: string) =>
+          (await call(tool, { [field]: guess })).text.replaceAll(guess, "GUESS");
+        expect(await reply(right)).toBe(await reply(wrong));
+      };
+      await alike("search_vouchers", "text", "5566", "1234");
+      await alike("search_vouchers", "text", "998877", "123412");
+      await alike("find_master", "query", "5566", "1234");
+      await alike("find_master", "query", "Loan A/c No. 556677889900", "Loan A/c No. 123477889900");
+      await alike(
+        "get_ledger_statement",
+        "ledger",
+        "Loan A/c No. 556677889900",
+        "Loan A/c No. 123477889900",
+      );
+      expect(await ok("search_vouchers", { text: "998877665544" })).toContain("No entries found");
+      expect(await ok("search_vouchers", { text: "cheque to" })).toContain("1 entries");
+
+      // What is shown still finds the real ledger.
+      const shown = "Loan A/c No. [hidden]";
+      expect(await ok("find_master", { query: shown })).toContain("Details of");
+      expect(await ok("search_vouchers", { ledger: shown })).toContain("1 entries");
+      await ok("save_voucher", {
+        type: "payment",
+        date: "2026-06-04",
+        debit_ledger: shown,
+        credit_ledger: "Cash",
+        amount: 5,
+      });
+      expect(t.submitted[0]?.request).toMatchObject({ after: { lines: [{ ledger: name }, {}] } });
+      await ok("save_voucher", {
+        id: /id (2026-06-03:\w{8})/.exec(await ok("search_vouchers", { ledger: shown }))![1]!,
+        amount: 11,
+      });
+      expect(t.submitted[1]?.request).toMatchObject({ after: { lines: [{ ledger: name }, {}] } });
+
+      const twin = t.fake.addLedger("Loan A/c No. 111122223333", "Indirect Expenses");
+      expect(await fails("get_ledger_statement", { ledger: shown })).toContain(
+        "More than one ledger is shown as",
+      );
+      t.fake.ledgers.splice(t.fake.ledgers.indexOf(twin), 1);
+
+      // Nor may a guess be confirmed by saying that nothing would change.
+      ledger.fields = {};
+      await ok("save_master", { action: "change", name: shown, pincode: "560001" });
+    } finally {
+      t.fake.vouchers.splice(t.fake.vouchers.indexOf(entry), 1);
+      t.fake.ledgers.splice(t.fake.ledgers.indexOf(ledger), 1);
+    }
+  });
+
   test("amounts and ids are not mistaken for account numbers", async () => {
     t.settings.hideSensitive = true;
     t.fake.addVoucher({

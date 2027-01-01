@@ -381,7 +381,14 @@ const saveVoucher: Tool = {
     }
 
     const books = await readBooks(call, company);
+    /** The ledger the AI means. */
     const exact = (name: string): string => findNamed(call, books.ledgers, name, "ledger").name;
+    /** A name already taken from Tally, which need not be what the AI is shown. */
+    const held = (name: string): string =>
+      (
+        books.ledgers.find((l) => l.name === name) ??
+        books.ledgers.find((l) => l.name.trim().toLowerCase() === name.trim().toLowerCase())
+      )?.name ?? name;
     const removedBills: string[] = [];
     let lines: VoucherLine[] = before?.lines ?? [];
 
@@ -393,7 +400,7 @@ const saveVoucher: Tool = {
           side: input.side,
           amountPaise: input.amountPaise,
         };
-        const at = unused.findIndex((o) => exact(o.ledger) === line.ledger && o.side === line.side);
+        const at = unused.findIndex((o) => held(o.ledger) === line.ledger && o.side === line.side);
         const old = at < 0 ? undefined : unused.splice(at, 1)[0];
         if (old?.bank) line.bank = old.bank;
         const bills = input.bill
@@ -417,7 +424,7 @@ const saveVoucher: Tool = {
       }
       lines = lines.map((old) => {
         const name = old.side === "debit" ? debitName : creditName;
-        const moved = name !== undefined && exact(name) !== exact(old.ledger);
+        const moved = name !== undefined && exact(name) !== held(old.ledger);
         const line: VoucherLine = {
           ...old,
           ledger: moved ? exact(name) : old.ledger,
@@ -432,7 +439,7 @@ const saveVoucher: Tool = {
     }
 
     if (billName !== undefined || billType !== undefined) {
-      const parties = lines.filter((l) => books.under(exact(l.ledger), PARTY_GROUPS));
+      const parties = lines.filter((l) => books.under(held(l.ledger), PARTY_GROUPS));
       const [party, second] = parties;
       if (!party || second) {
         throw new ToolError(
@@ -444,7 +451,7 @@ const saveVoucher: Tool = {
     }
 
     if (method !== undefined || instrumentNumber !== undefined || instrumentDate !== undefined) {
-      const banks = lines.filter((l) => books.under(exact(l.ledger), BANK_GROUPS));
+      const banks = lines.filter((l) => books.under(held(l.ledger), BANK_GROUPS));
       const bank = banks.find((l) => l.side === "credit") ?? banks[0];
       if (!bank) throw new ToolError("Payment details need a bank ledger in the entry.");
       const transactionType = method ?? bank.bank?.transactionType;
@@ -463,7 +470,7 @@ const saveVoucher: Tool = {
       checkDirection(
         books,
         kind,
-        lines.map((l) => ({ ...l, ledger: exact(l.ledger) })),
+        lines.map((l) => ({ ...l, ledger: held(l.ledger) })),
       );
     }
 
@@ -516,6 +523,8 @@ function ledgerSummary(call: Call, ledger: Ledger): string[] {
   if (ledger.address !== undefined) out.push(`address ${shown.private(ledger.address)}`);
   return out;
 }
+
+const PRIVATE_FIELDS = ["address", "pincode", "gstin"];
 
 const saveMaster: Tool = {
   name: "save_master",
@@ -612,6 +621,7 @@ const saveMaster: Tool = {
       }
       similar.push(
         ...nearNames(
+          call,
           name,
           ledgers.map((l) => l.name),
         ),
@@ -634,7 +644,9 @@ const saveMaster: Tool = {
       throw new ToolError(`${STOPPED} ${problems.join(" ")}`);
     }
     const after = parsed.data;
-    if (present !== undefined && Bun.deepEquals(LedgerSchema.parse(base), after)) {
+    // With private details hidden, saying that a value is already there would confirm a guess.
+    const guessable = call.shown.hide && PRIVATE_FIELDS.some((field) => field in changes);
+    if (present !== undefined && !guessable && Bun.deepEquals(LedgerSchema.parse(base), after)) {
       throw new ToolError(
         "Nothing would change. Give the fields to change, with their new values.",
       );

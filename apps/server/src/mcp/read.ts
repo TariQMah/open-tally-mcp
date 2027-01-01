@@ -1,5 +1,5 @@
 /** The tools that only read. */
-import { resolveMode, stripHidden, type Mode, type VoucherLine } from "@otm/shared";
+import { resolveMode, type Mode, type VoucherLine } from "@otm/shared";
 import type { LedgerInfo, ReportLine, VoucherDetail, VoucherSummary } from "@otm/tally";
 
 import {
@@ -202,7 +202,7 @@ const findMaster: Tool = {
           : kind === "voucher_type"
             ? (["voucherType"] as const)
             : (["ledger", "group", "voucherType"] as const);
-    const view = stripHidden;
+    const view = (name: string): string => shown.clean(name);
     let matches = await call.tally.findMaster(company, query, { kinds: [...kinds], view });
     let heading = "Best matches first:";
     const close = (m: { score: number }): boolean => m.score >= CLOSE_MATCH;
@@ -223,7 +223,12 @@ const findMaster: Tool = {
     const [only, second] = exact;
     const details =
       only && !second
-        ? await ledgerDetails(call, company, await findLedger(call, company, only.name))
+        ? await ledgerDetails(
+            call,
+            company,
+            // By its name in Tally, which is not what the AI may have to use for it.
+            (await call.tally.ledgers(company)).find((l) => l.name === only.name)!,
+          )
         : "";
     return lines(
       heading,
@@ -553,8 +558,9 @@ async function noLedgerNamed(call: Call, company: string, text: string): Promise
   const ledgers = await call.tally.ledgers(company);
   const wanted = text.toLowerCase();
   const names = ledgers.flatMap((l) => [l.name, ...l.aliases]);
-  if (names.some((n) => n.toLowerCase().includes(wanted))) return false;
+  if (names.some((n) => call.shown.clean(n).toLowerCase().includes(wanted))) return false;
   const near = nearNames(
+    call,
     text,
     ledgers.map((l) => l.name),
   ).map((n) => call.shown.text(n));
@@ -608,7 +614,7 @@ const searchVouchers: Tool = {
       ...range,
       ...(ledger === undefined ? {} : { ledger }),
       ...(voucherType === undefined ? {} : { voucherType }),
-      ...(text === undefined ? {} : { text, view: stripHidden }),
+      ...(text === undefined ? {} : { text, view: (v: string) => call.shown.clean(v) }),
       ...(min === undefined ? {} : { minPaise: min }),
       ...(max === undefined ? {} : { maxPaise: max }),
       limit: Number.MAX_SAFE_INTEGER,
@@ -740,13 +746,13 @@ const getVoucher: Tool = {
         ...period,
         ...(voucherType === undefined ? {} : { voucherType }),
         text: number ?? "",
-        view: stripHidden,
+        view: (v) => call.shown.clean(v),
         limit: Number.MAX_SAFE_INTEGER,
         allMatches: true,
       },
       call.read,
     );
-    const matches = found.vouchers.filter((v) => stripHidden(v.voucherNumber) === number);
+    const matches = found.vouchers.filter((v) => call.shown.clean(v.voucherNumber) === number);
     const [only, second] = matches;
     if (!found.complete && (!only || !second)) {
       // Another entry with this number could be in the part not read.

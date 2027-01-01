@@ -26,6 +26,7 @@ import {
   type VoucherDetail,
 } from "@otm/tally";
 
+import { redact } from "../mcp/text.ts";
 import type { OwnLedgers } from "../store/own.ts";
 import type { ChangeRequest } from "./types.ts";
 
@@ -142,7 +143,12 @@ async function inspectVoucher(
       after = { ...after, voucherNumber: number };
     }
     messages.push(...(await checkDate(client, company, after.date)));
-    const checked = checkLines(await client.ledgers(company), after.lines, current?.lines ?? []);
+    const checked = checkLines(
+      await client.ledgers(company),
+      after.lines,
+      current?.lines ?? [],
+      comparedAs(settings),
+    );
     messages.push(...checked.messages);
     after = { ...after, lines: checked.lines };
     if (current) messages.push(...checkLocked(current, after));
@@ -213,9 +219,16 @@ function matchLedger(ledgers: readonly LedgerInfo[], name: string): LedgerInfo |
   return ledgers.find((l) => l.aliases.some((a) => loose(a) === loose(name)));
 }
 
-function suggestion(name: string, names: readonly string[]): string {
+/**
+ * What a name is compared as when looking for ones like it. With private details hidden, these
+ * hints reach the AI, so a hidden number must not be able to change which names they hold.
+ */
+const comparedAs = (settings: Settings): ((name: string) => string) =>
+  settings.hideSensitive ? redact : (name) => name;
+
+function suggestion(name: string, names: readonly string[], as: (name: string) => string): string {
   const near = names
-    .map((candidate) => ({ candidate, score: similarity(name, candidate) }))
+    .map((candidate) => ({ candidate, score: similarity(name, as(candidate)) }))
     .filter((c) => c.score > 0.3)
     .toSorted((a, b) => b.score - a.score)
     .slice(0, 3)
@@ -227,6 +240,7 @@ function checkLines(
   ledgers: readonly LedgerInfo[],
   lines: readonly VoucherLine[],
   present: readonly { ledger: string }[],
+  as: (name: string) => string,
 ): { lines: VoucherLine[]; messages: ValidationMessage[] } {
   const messages: ValidationMessage[] = [];
   const names = ledgers.map((l) => l.name);
@@ -237,7 +251,7 @@ function checkLines(
     if (found) return { ...line, ledger: found.name.trim() };
     messages.push(
       error(
-        `No ledger ${quoted(line.ledger)}.${suggestion(line.ledger, names)}`,
+        `No ledger ${quoted(line.ledger)}.${suggestion(line.ledger, names, as)}`,
         `lines.${index}.ledger`,
       ),
     );
@@ -294,13 +308,14 @@ async function inspectLedger(
   const ledgers = await client.ledgers(company);
   const names = ledgers.map((l) => l.name);
   const messages: ValidationMessage[] = [];
+  const as = comparedAs(settings);
 
   let current = null;
   if (request.operation !== "create") {
     current = await client.getLedger(company, request.targetId);
     if (!current) {
       return refuse(
-        error(`No ledger ${quoted(request.targetId)}.${suggestion(request.targetId, names)}`),
+        error(`No ledger ${quoted(request.targetId)}.${suggestion(request.targetId, names, as)}`),
       );
     }
     if (settings.editScope === "own" && !own.has(company, current.tallyId)) {
@@ -319,7 +334,7 @@ async function inspectLedger(
     if (clash && clash.tallyId !== current?.tallyId) {
       messages.push(error(`The ledger ${quoted(clash.name)} already exists.`, "name"));
     } else if (!current) {
-      const alike = names.find((n) => similarity(input.name, n) > 0.85);
+      const alike = names.find((n) => similarity(input.name, as(n)) > 0.85);
       if (alike) messages.push(warning(`There is a similar ledger ${quoted(alike)}.`));
     }
     const groups = await client.groups(company);
@@ -329,7 +344,7 @@ async function inspectLedger(
       const known = groups.map((g) => g.name);
       messages.push(
         error(
-          `There is no group ${quoted(input.group)}.${suggestion(input.group, known)}`,
+          `There is no group ${quoted(input.group)}.${suggestion(input.group, known, as)}`,
           "group",
         ),
       );
