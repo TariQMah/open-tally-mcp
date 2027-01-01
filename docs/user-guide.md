@@ -150,9 +150,12 @@ time.
 #### If you forget the PIN
 
 1. On **Settings > Approval PIN**, press **Forgot the PIN?**, then **Ask Windows**.
-2. A Windows box appears. Use Windows Hello (your face, fingerprint or Windows PIN). If Windows Hello is not set up, type
-   the password of the Windows account you are signed in with. Open Tally MCP never sees it.
-3. The PIN is removed. Set a new one.
+2. A box asks **Reset the approval PIN of Open Tally MCP?** Read it and click **Yes**. **No** is selected at first, so
+   pressing Enter or Space cancels. A Yes within the first second and a half does not count, in case you were typing.
+3. Windows then asks who you are. Use Windows Hello (your face, fingerprint or Windows PIN). If Windows Hello is not set
+   up, type the password of the Windows account you are signed in with. The password is checked by Windows. Open Tally
+   MCP does not save it or send it anywhere.
+4. The PIN is removed. Set a new one.
 
 Only the PIN is removed. Nothing is approved or changed in Tally. If AI apps were allowed to use **Direct Write**, this is
 changed back to **Write after Approval**; turn it on again if you want it.
@@ -161,7 +164,7 @@ A notice then stays at the top of the page until you press **OK, I have seen thi
 stays under **Approval PIN**. If you did not reset the PIN, look at the Log, change your Windows password and set a new
 PIN.
 
-- The box is on the computer where Open Tally MCP runs, and closes after 2 minutes. It can be opened 3 times in
+- The boxes are on the computer where Open Tally MCP runs, and close after 2 minutes. A reset can be asked for 3 times in
   15 minutes. Wrong Windows passwords count with Windows too, which may lock your account for a while.
 - Your Windows account needs a password or Windows Hello. Without either, Windows cannot confirm that it is you, and the
   PIN cannot be reset.

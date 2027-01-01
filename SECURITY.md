@@ -51,22 +51,27 @@ to time. Making the settings stricter and rejecting an entry do not need the PIN
 
 ### Resetting a forgotten PIN
 
-A forgotten PIN can be removed from the web page after Windows confirms the user: with Windows
+A forgotten PIN can be removed from the web page, by answering boxes on the computer itself. A
+plain **Yes** or **No** question comes first. After Yes, Windows confirms the user: with Windows
 Hello, or, where Hello is not set up, with the password of the Windows account the app runs as.
 
-- Windows shows the box and does the check, in a short-lived process that the app starts itself. The
-  app believes only that process's own output; no request to the web page can give the answer. The
-  password does not reach the web page, the log, the database or a command line, and its copy in
-  memory is cleared.
+- The boxes are shown, and the check is made, by a short-lived process that the app starts itself.
+  The app believes only that process's own output; no request to the web page can give the answer.
+  A program that controls only your browser cannot press Yes.
+- No is the default, and a Yes within a second and a half does not count, so that typing does not
+  answer it by accident.
+- A password is checked by Windows. The short-lived process holds it for that check and then clears
+  it. It is not saved, logged, put on a command line or sent to the web page or anywhere else.
 - Only the PIN and its lock are removed, and Direct Write goes back to Write after Approval. A notice
   stays on the web page until read, and the date of the last reset stays in Settings.
-- The box can be opened three times in 15 minutes.
+- A reset can be asked for three times in 15 minutes.
 
 It does not protect against:
 
-- **Windows Hello face recognition.** If you have it, Windows may accept your face as soon as the box
-  opens, without a key press. An AI app that controls your browser could ask for a reset while you sit
-  at the PC. The notice on the web page is how you would know.
+- **A program that can control your whole desktop** (mouse and keyboard, not only the browser),
+  such as an AI app with computer use. It can press Yes. With Windows Hello face recognition, Windows
+  may then accept your face without a key press if you are at the PC. The notice on the web page is
+  how you would know.
 - **Someone who knows your Windows password or Windows Hello PIN.**
 - **Programs running as the same Windows user** (see below). They do not need the reset: they can
   remove the PIN from the app's files, and could show a box of their own that looks like Windows'.

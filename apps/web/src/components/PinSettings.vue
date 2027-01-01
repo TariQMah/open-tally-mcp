@@ -123,8 +123,8 @@ async function save(newPin: string | null): Promise<void> {
       </div>
     </form>
     <MessageBox v-if="store.resetting" kind="info">
-      <strong>Windows is asking who you are.</strong> Look for the “Windows Security” box on the
-      computer where Open Tally MCP runs. It closes by itself after 2 minutes.
+      <strong>Answer the boxes on the computer where Open Tally MCP runs.</strong> Choose Yes, then
+      confirm with Windows. They close by themselves after 2 minutes.
     </MessageBox>
     <MessageBox v-if="done" kind="success">{{ done }}</MessageBox>
     <p v-if="lastReset" class="muted">
@@ -139,8 +139,9 @@ async function save(newPin: string | null): Promise<void> {
       @confirm="reset"
     >
       <p>
-        Windows will ask for your Windows Hello or your Windows password, to make sure it is you.
-        Open Tally MCP never sees the password.
+        A box on this computer first asks whether to reset the PIN: choose Yes. Windows then asks
+        for your Windows Hello or your Windows password, to make sure it is you. The password is
+        checked by Windows. Open Tally MCP does not save it or send it anywhere.
       </p>
       <p>
         The PIN is then removed, and you can set a new one. If AI apps may write directly (Direct

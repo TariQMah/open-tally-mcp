@@ -1,17 +1,21 @@
 /**
- * The `confirm-windows` command: asks whoever is at the PC to show that they are the Windows user
- * the app runs as, and prints the answer. It changes nothing. The app starts it and reads its
+ * The `confirm-windows` command: asks whoever is at the PC whether to go on, then to show that they
+ * are the Windows user the app runs as, and prints the answer. It changes nothing. The app starts it and reads its
  * output; started by hand, it only prints to whoever started it.
  */
 import type { Answer } from "./answer.ts";
 import { askHello } from "./hello.ts";
 import { askPassword } from "./password.ts";
+import { askFirst } from "./question.ts";
 import { loadWin32, wide, type Win32 } from "./win32.ts";
 
 export const TITLE = "Open Tally MCP";
 export const MESSAGE = "Confirm it is you, to reset the approval PIN.";
-/** The app ends this process a little later, should a box still be open. */
-export const HELLO_LIMIT_MS = 110_000;
+/**
+ * For the question and Windows Hello together. The app ends this process a little later, should a
+ * box still be open.
+ */
+export const OWN_LIMIT_MS = 110_000;
 
 const WS_POPUP = 0x8000_0000;
 const WS_VISIBLE = 0x1000_0000;
@@ -42,6 +46,21 @@ function anchor(win32: Win32): bigint {
   return window;
 }
 
+export interface Steps {
+  /** The Yes or No box. */
+  question(): boolean;
+  /** `null` when Hello cannot be used here. */
+  hello(limitMs: number): Promise<Answer | null>;
+  password(): Answer;
+}
+
+/** The order of the boxes. Nothing more is shown unless the question was answered Yes. */
+export async function confirmSteps(steps: Steps, now: () => number = Date.now): Promise<Answer> {
+  const end = now() + OWN_LIMIT_MS;
+  if (!steps.question()) return "cancelled";
+  return (await steps.hello(Math.max(0, end - now()))) ?? steps.password();
+}
+
 async function ask(): Promise<Answer> {
   if (process.platform !== "win32") return "not_possible";
   const win32 = loadWin32();
@@ -55,8 +74,11 @@ async function ask(): Promise<Answer> {
     }
   };
   try {
-    const hello = await askHello(win32, window, MESSAGE, HELLO_LIMIT_MS, pump);
-    return hello ?? askPassword(win32, window, TITLE, MESSAGE);
+    return await confirmSteps({
+      question: () => askFirst(win32, window, TITLE),
+      hello: (limitMs) => askHello(win32, window, MESSAGE, limitMs, pump),
+      password: () => askPassword(win32, window, TITLE, MESSAGE),
+    });
   } finally {
     win32.user32.DestroyWindow(window);
   }

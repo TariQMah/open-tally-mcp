@@ -9,7 +9,7 @@ import type { Confirm } from "./ask.ts";
 const UNCHANGED = "The PIN is unchanged.";
 
 const REFUSALS: Record<Exclude<Answer, "confirmed">, [403 | 429, string]> = {
-  cancelled: [403, `The Windows box was closed. ${UNCHANGED}`],
+  cancelled: [403, `The reset was cancelled on the computer. ${UNCHANGED}`],
   wrong: [403, `Windows did not accept that password. ${UNCHANGED}`],
   other_account: [
     403,

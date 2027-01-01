@@ -9,6 +9,7 @@ export function loadWin32() {
     },
     DestroyWindow: { args: ["u64"], returns: "i32" },
     SetForegroundWindow: { args: ["u64"], returns: "i32" },
+    MessageBoxW: { args: ["u64", "ptr", "ptr", "u32"], returns: "i32" },
     GetSystemMetrics: { args: ["i32"], returns: "i32" },
     PeekMessageW: { args: ["ptr", "u64", "u32", "u32", "u32"], returns: "i32" },
     TranslateMessage: { args: ["ptr"], returns: "i32" },
