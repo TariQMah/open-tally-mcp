@@ -1,7 +1,6 @@
 # Connect: research notes and handover
 
-All checked on 1 January 2027. State of the code is at the end. "Verified" means read in official documentation or source code. Nothing has been confirmed by running an AI app
-against our program.
+All checked on 1 January 2027. State of the code is at the end. "Verified" means read in official documentation or source code. Only OpenCode has been run against our program (see the end).
 
 ## The command to put in settings files
 
@@ -140,6 +139,12 @@ Built: the `/api/connect` routes, connect, repair, disconnect, skills and "Test 
 the real bridge against a stand-in app and a pretend Tally. `claude mcp add-json` and `remove` were run for real
 against a temporary home on Linux, through `Connect`.
 
-Not proven: **no AI app has been tried** against our program. Not run on Windows: the `claude.exe` path, "Test it"
-with the installed copy, and the skill refresh of an EXE. Claude Code's command is looked for only in
+Tried on 1 January 2027 on Windows with OpenCode 2.7.0, the installed EXE and a real TallyPrime: Connect added only
+our entry (comments and order kept, backup with the same rights), "Test it" passed, and the model used the tools and
+the skill. With a second copy of the skill in `~/.claude/skills`, OpenCode listed one, from its own folder. OpenCode's
+background service started our bridge at once, without a restart. When a project denies reading outside its folder,
+the skill's topic files cannot be opened; `SKILL.md` and the tool descriptions have to be enough.
+
+Not proven: no other AI app has been tried. Not run on Windows: the `claude.exe` path and the skill refresh of an
+EXE. Claude Code's command is looked for only in
 `~/.local/bin`; otherwise the file is edited.

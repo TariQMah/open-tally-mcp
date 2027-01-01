@@ -80,7 +80,7 @@ choices and the Explorer restart were messages posted to the icon's own hidden w
   attest job has not run.
 - The installer run by hand (not silent), removal from Windows Settings, the message shown at uninstall, and the start
   at the next sign-in. Windows SmartScreen and antivirus programs with a signed installer.
-- A PC other than the development PC, a real AI app and a real Tally together with an installed copy.
+- A PC other than the development PC. AI apps other than OpenCode with an installed copy and a real Tally.
 - The icon near the clock: a real mouse click and keyboard use, the icon appearing at sign-in, a real Explorer
   restart, and screens at other scalings than 125%.
 

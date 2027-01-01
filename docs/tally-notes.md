@@ -202,6 +202,8 @@ removes what an interrupted run left.
   exported with TYPE `Data`. Our group totals and bill totals agreed with them.
 - `Bills Receivable` and `Bills Payable` file a bill by its sign, not by the party's group: an advance from a customer
   is listed under payable.
+- The exported `Profit and Loss` has no line for the net profit or loss; it is the sum of its main lines (credit less
+  debit), which matched the revenue ledgers of the trial balance.
 - `Stock Summary` exports as `DSPACCNAME` / `DSPSTKINFO` pairs with quantity, rate and value (negative is stock held).
   Its total equals the stock items' `CLOSINGVALUE`. In this company quantity and rate were empty.
 - That company does not integrate accounts with inventory, and the closing stock in its Profit and Loss is a different
