@@ -256,10 +256,17 @@ export async function windowsShell(
       const address = Number(bits[0]) as Pointer;
       const drawn = new Uint8Array(toArrayBuffer(address, 0, size * size * 4));
       let differ = 0;
-      // The file's rows follow a 40 byte header, in the same bottom-up order.
+      // The file's rows follow a 40 byte header, in the same bottom-up order. Drawn on an empty
+      // bitmap, a see-through pixel's colours come out scaled by its opacity, give or take one.
       for (let i = 0; i < size * size; i++) {
         const at = i * 4;
-        if ([0, 1, 2, 3].some((c) => drawn[at + c] !== source.bytes[40 + at + c])) differ++;
+        const alpha = source.bytes[40 + at + 3] ?? 0;
+        const off = (c: number): boolean => {
+          const wanted = source.bytes[40 + at + c] ?? 0;
+          const scaled = c === 3 ? wanted : Math.round((wanted * alpha) / 255);
+          return Math.abs((drawn[at + c] ?? 0) - scaled) > 1;
+        };
+        if ([0, 1, 2, 3].some(off)) differ++;
       }
       gdi32.SelectObject(dc, old);
       gdi32.DeleteObject(bitmap);
