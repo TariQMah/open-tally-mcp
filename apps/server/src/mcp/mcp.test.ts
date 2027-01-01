@@ -160,7 +160,9 @@ describe("reading", () => {
   test("reports carry our totals and say when stock is missing", async () => {
     const tb = await ok("get_report", { report: "Trial Balance" });
     expect(tb).toContain("Total debit ₹1,02,000.00; total credit ₹1,02,000.00");
-    expect(await ok("get_report", { report: "p&l" })).toContain("Nett Profit");
+    const pl = await ok("get_report", { report: "p&l" });
+    expect(pl).toContain("Nett Profit");
+    expect(pl).not.toContain("Net profit for the period");
     expect(await ok("get_report", { report: "balance_sheet" })).toContain("Balance sheet of");
     expect(await ok("get_report", { report: "stock_summary" })).toContain("no stock");
     t.fake.stock = [{ name: "Paint", quantity: "10 Ltr", rate: "250.00/Ltr", value: 2_500_00 }];
@@ -214,6 +216,9 @@ describe("reading", () => {
     expect(text.split("Not held against any bill, largest first:")[1]).toStartWith(
       '\n"Party 60": ₹6,00,000.00',
     );
+    const second = await ok("get_outstanding", { kind: "receivable", page: 2 });
+    expect(second).toContain('Not held against any bill, largest first:\n"Party ');
+    expect(second).toContain('"Party 01": ₹10,000.00');
     t.fake.ledgers.length = before;
   });
 

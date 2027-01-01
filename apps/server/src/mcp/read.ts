@@ -215,6 +215,21 @@ const findMaster: Tool = {
   },
 };
 
+/** Tally's export of the Profit and Loss has no line for the result, so it is added here. */
+function netResult(reportLines: readonly ReportLine[]): string | false {
+  // Should a release of Tally send one, it is not said twice.
+  if (reportLines.some((line) => /^nett? /i.test(line.name))) return false;
+  let net = 0;
+  for (const line of reportLines) {
+    if (line.level !== "main") continue;
+    net += line.amount.side === "credit" ? line.amount.amountPaise : -line.amount.amountPaise;
+  }
+  return (
+    `Net ${net < 0 ? "loss" : "profit"} for the period: ${rupees(Math.abs(net))} ` +
+    "(income less costs and expenses in the lines above)."
+  );
+}
+
 function reportLine(call: Call, line: ReportLine): string {
   const indent = line.level === "sub" ? "    " : "";
   return `${indent}${call.shown.text(line.name)}: ${amount(line.amount)}`;
@@ -303,6 +318,10 @@ const getReport: Tool = {
         "do not add them again.",
       ...rows.map((line) => reportLine(call, line)),
       footer,
+      report === "profit_and_loss" && netResult(result.lines),
+      report === "balance_sheet" &&
+        "The Profit & Loss A/c line also holds the balance brought forward, so it is not the " +
+          "profit of this period alone. For that, ask for profit_and_loss.",
       DATA_NOTE,
     );
   },
@@ -411,7 +430,6 @@ const getOutstanding: Tool = {
     }
     const other = unbilled.reduce((sum, u) => sum + u.amountPaise, 0);
     const { shown } = call;
-    const { rows, footer } = paginate(bills, page, "bills");
     // Largest first, as only the first of a long list are shown.
     unbilled.sort((a, b) => b.amountPaise - a.amountPaise || a.party.localeCompare(b.party));
     const nets = new Map<string, number>();
@@ -424,6 +442,27 @@ const getOutstanding: Tool = {
       .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, LARGEST_PARTIES);
     const title = kind === "receivable" ? "To be received" : "To be paid";
+    const billRows = bills.map((b) => ({
+      heading: false,
+      unbilled: false,
+      text: [
+        shown.text(b.party),
+        `bill ${shown.text(b.name)} of ${showDate(b.billDate)}, due ${showDate(b.dueDate)}`,
+        `${rupees(b.amountPaise)} ${b.side}`,
+        b.side !== sign
+          ? "advance or credit note"
+          : b.overdueDays > 0
+            ? `${b.overdueDays} days overdue`
+            : "not yet due",
+      ].join(" | "),
+    }));
+    // Bills and then the rest, on the same pages, so that every party can be reached.
+    const unbilledRows = unbilled.map((u, i) => ({
+      heading: i === 0,
+      unbilled: true,
+      text: `${shown.text(u.party)}: ${rupees(u.amountPaise)}`,
+    }));
+    const { rows, footer } = paginate([...billRows, ...unbilledRows], page, "lines");
     return lines(
       `${title} by ${shown.text(company)} as at ${showDate(asOf)}` +
         `${party === undefined ? "" : `, party ${shown.text(party)}`}.`,
@@ -441,26 +480,11 @@ const getOutstanding: Tool = {
       ...(page === 1 && party === undefined ? largest : []).map(
         ([name, net], i) => `${i + 1}. ${shown.text(name)}: ${rupees(net)}`,
       ),
-      ...rows.map((b) =>
-        [
-          shown.text(b.party),
-          `bill ${shown.text(b.name)} of ${showDate(b.billDate)}, due ${showDate(b.dueDate)}`,
-          `${rupees(b.amountPaise)} ${b.side}`,
-          b.side !== sign
-            ? "advance or credit note"
-            : b.overdueDays > 0
-              ? `${b.overdueDays} days overdue`
-              : "not yet due",
-        ].join(" | "),
-      ),
+      ...rows.flatMap((row, i) => [
+        (row.heading || (i === 0 && row.unbilled)) && "Not held against any bill, largest first:",
+        row.text,
+      ]),
       footer,
-      page === 1 && unbilled.length > 0 && "Not held against any bill, largest first:",
-      ...(page === 1 ? unbilled.slice(0, 50) : []).map(
-        (u) => `${shown.text(u.party)}: ${rupees(u.amountPaise)}`,
-      ),
-      page === 1 &&
-        unbilled.length > 50 &&
-        `…and ${unbilled.length - 50} more parties (in the total).`,
       DATA_NOTE,
     );
   },
