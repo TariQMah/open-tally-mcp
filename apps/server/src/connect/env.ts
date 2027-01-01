@@ -2,7 +2,7 @@
  * Everything Connect takes from the PC. Passed in, so that tests work in folders of their own and
  * can never reach the real settings of an AI app.
  */
-import { chmodSync, existsSync, statSync } from "node:fs";
+import { chmodSync, existsSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -33,6 +33,8 @@ export interface ConnectEnv {
   run(command: string[], vars: Record<string, string | undefined>): Promise<number>;
   /** Starts a program to talk to. Throws when it cannot be started. */
   start(command: string[], vars: Record<string, string | undefined>): Child;
+  /** Moves a file over another in one step. */
+  rename(from: string, to: string): void;
   /** Gives a new file the access rights of an existing one. Throws when it cannot. */
   copyRights(from: string, to: string): Promise<void>;
   now(): Date;
@@ -101,6 +103,7 @@ export function systemEnv(): ConnectEnv {
     command: bridgeCommand,
     run,
     start,
+    rename: renameSync,
     copyRights,
     now: () => new Date(),
   };

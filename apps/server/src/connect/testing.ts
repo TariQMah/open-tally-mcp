@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -58,6 +59,7 @@ export function pc(vars: Record<string, string> = {}): Pc {
       start: () => {
         throw new Error("No program to start in this test.");
       },
+      rename: renameSync,
       copyRights: async () => {},
       now: () => new Date((time += 1000)),
     },

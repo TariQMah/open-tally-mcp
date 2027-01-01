@@ -3,12 +3,12 @@ import {
   closeSync,
   existsSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -19,8 +19,8 @@ import type { ConnectEnv } from "./env.ts";
 
 export const BACKUP_MARK = ".otm-backup-";
 const BACKUPS_KEPT = 3;
-/** A settings file larger than this is not one we understand. */
-const MAX_BYTES = 8 * 1024 * 1024;
+/** Claude Code keeps history in its file, which grows large. */
+const MAX_BYTES = 64 * 1024 * 1024;
 const BOM = "\uFEFF";
 
 export class ConnectError extends Error {
@@ -46,7 +46,16 @@ function readBytes(path: string): Buffer | null {
   try {
     return readFileSync(path);
   } catch (failure) {
-    if (failure instanceof Error && "code" in failure && failure.code === "ENOENT") return null;
+    if (failure instanceof Error && "code" in failure && failure.code === "ENOENT") {
+      // Writing here would put an ordinary file in the place of the link.
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw new ConnectError(
+          "The settings file is a link to a file that is not there, so it was left as it is. " +
+            `Restore that file or remove the link, then try again: ${path}`,
+        );
+      }
+      return null;
+    }
     throw new ConnectError(`The settings file could not be opened: ${path}`);
   }
 }
@@ -54,9 +63,14 @@ function readBytes(path: string): Buffer | null {
 export function readDoc(path: string): Doc {
   const bytes = readBytes(path);
   if (bytes === null) return { path, bytes, text: "", bom: false };
+  if (bytes.length > MAX_BYTES) {
+    const size = Math.ceil(bytes.length / 1024 / 1024);
+    throw new ConnectError(
+      `The settings file is too large to change safely (${size} MB), so it was left as it is: ${path}`,
+    );
+  }
   let text: string;
   try {
-    if (bytes.length > MAX_BYTES) throw new Error();
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     if (text.includes("\u0000")) throw new Error();
   } catch {
@@ -81,12 +95,22 @@ function writeNew(path: string, content: string | Buffer): void {
   }
 }
 
-/** Antivirus and indexers hold new files open for a moment on Windows. */
-async function replace(from: string, to: string): Promise<void> {
+/**
+ * Puts `from` in the place of `to`, as long as `to` still holds `expected`; `false` when it does
+ * not. Antivirus and indexers hold new files open for a moment on Windows, so this tries again,
+ * and looks again each time: the app may save its settings while we wait.
+ */
+async function replace(
+  env: ConnectEnv,
+  from: string,
+  to: string,
+  expected: Buffer | null,
+): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {
+    if (!same(readBytes(to), expected)) return false;
     try {
-      renameSync(from, to);
-      return;
+      env.rename(from, to);
+      return true;
     } catch (failure) {
       if (attempt >= 5) throw failure;
       await Bun.sleep(100 * attempt);
@@ -153,11 +177,10 @@ export async function writeDoc(env: ConnectEnv, doc: Doc, text: string): Promise
     writeNew(temp, "");
     if (doc.bytes !== null) await env.copyRights(path, temp);
     writeFileSync(temp, content, { flush: true });
-    if (!same(readBytes(path), doc.bytes)) {
+    if (!(await replace(env, temp, path, doc.bytes))) {
       if (backup) rmSync(backup, { force: true });
       return { changedMeanwhile: true };
     }
-    await replace(temp, path);
   } catch (failure) {
     if (failure instanceof ConnectError) throw failure;
     throw new ConnectError(

@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 
 import { ConnectClientSchema } from "@otm/shared";
 
@@ -180,6 +189,43 @@ test("gives up on a file that never stops changing", async () => {
   };
   await expect(connect.connect("claude-desktop")).rejects.toThrow("keeps changing");
   expect(box.read(DESKTOP)).toBe(`{ "n": ${changes} }`);
+});
+
+test("looks again before each try, when the file could not be replaced at once", async () => {
+  const file = box.write(DESKTOP, "{}\n");
+  const rename = box.env.rename;
+  let tries = 0;
+  box.env.rename = (from, to) => {
+    if (tries++ === 0) {
+      // The app saves while its own file is held, and our first try fails.
+      writeFileSync(file, '{ "new": 1 }\n');
+      throw new Error("EPERM");
+    }
+    rename(from, to);
+  };
+  const done = await connect.connect("claude-desktop");
+  expect(at(DESKTOP, "new")).toBe(1);
+  expect(done.client.connected).toBe(true);
+  expect(box.backups(DESKTOP)).toEqual([done.backupPath!]);
+  expect(readFileSync(done.backupPath!, "utf8")).toBe('{ "new": 1 }\n');
+});
+
+// Making a link needs special rights on Windows.
+test.skipIf(process.platform === "win32")(
+  "a link to a missing file is not replaced by a file",
+  async () => {
+    box.write("AppData/Roaming/Claude/other", "");
+    symlinkSync(box.path("elsewhere.json"), box.path(DESKTOP));
+    await expect(connect.connect("claude-desktop")).rejects.toThrow("link to a file");
+    expect(lstatSync(box.path(DESKTOP)).isSymbolicLink()).toBe(true);
+    expect(existsSync(box.path("elsewhere.json"))).toBe(false);
+    expect(connect.list().find((c) => c.id === "claude-desktop")?.problem).toContain("link");
+  },
+);
+
+test("a file too large to change says so", async () => {
+  box.write(DESKTOP, Buffer.alloc(64 * 1024 * 1024 + 1, " ").toString());
+  await expect(connect.connect("claude-desktop")).rejects.toThrow("too large");
 });
 
 test("keeps only the last three backups", async () => {
