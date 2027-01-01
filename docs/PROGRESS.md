@@ -7,30 +7,24 @@ This file only tracks where the work stands.
 
 State at the last update of this file; `git log` shows what came after.
 
-**Sub-agents at work** (Sonnet, medium effort; their reports arrive by themselves, do not start duplicates)
+**Done and on GitHub up to `120f15a`** (both GitHub builds passed on `c77872b`, including the first release build)
+- All work of the first night, reviewed. The faults found were fixed.
+- Connect on the server and its screen, and the updates screen. Tried only with made-up data: no AI app yet.
+- Installer: install, update and uninstall proven on Windows with unsigned test builds. See `releasing.md`.
+- Logo: a ledger T-account in the app's blue, chosen by the owner. Files and how to make them: `assets/logo`.
 
-| Work | Paths | What to check when it reports |
-|---|---|---|
-| Tally client, round 4 | `packages/tally`, `docs/tally-notes.md` | Payee names, cheque notes and similar kept by sending unchanged lines back; reasons for locked lines; no `OTM-TEST` entries left |
-| Web page polish | `apps/web` | Lucide icons, design, Tally-style keys, day-first dates, locked lines, new-duplicate warning. Look at the screenshots |
-| Connect | `apps/server/src/connect`, `/connect` routes, `docs/connect-notes.md` | Real AI app settings untouched; which apps are automatic; what the web page needs |
-| Installer, updates, release | `scripts`, `.github`, `main.ts`, `serve.ts`, `apps/server/src/update`, `docs/releasing.md` | Update while a bridge is open; the stable path for AI apps, to be passed to Connect; all test installs removed |
-
-**Later on 1 January 2027:** no new sub-agents; the running ones finish, then the session ends.
-- Tally client round 4: reviewed and accepted (`e746b30`). Last small piece: `changes/inspect.ts` uses `matchLines`.
-- Pushed up to `3b1762a`. Everything after it still needs a clean-clone test and scan, and all but the Tally work a review.
-- Web page polish: finished (`ef18709` to `2cbf8d1`), not yet reviewed. Screenshots are in `.local/web-screenshots`.
-  To try in Edge or Chrome on Windows: Alt+D, Alt+G, Alt+1 to 6, F1, Ctrl+A. Not tested: screen reader, touch, AltGr.
-  Open: the Log does not mark an entry that Tally saved differently.
-- Connect and installer were still running. Check `git log` and `git status` for where they stopped.
-- Installer: confirm that no test install (name with "Test") is left on the PC. `update/start.ts` must start the app with
-  `spawnOutsideTree`, or closing an AI app can stop it in the middle of a post.
+**Being built:** the icon near the clock, asked for by the owner, and the logo on the EXE and installer. It runs as a
+second process of the same EXE (`open-tally-mcp.exe tray`), because Bun calls its Windows access (`bun:ffi`) experimental
+and a fault there must never stop a post.
 
 **Then, in this order**
-1. Review each report: read the risky code, run the checks, fix through sub-agents.
-2. Web page for Connect and for updates.
-3. Try it all together: the built EXE, a real AI app and the real Tally, in the test company.
-4. Accuracy tests with small models, user documentation, security review.
+1. Review the icon. Compare the icon on the PC with the logo files.
+2. Try it all together: the built EXE, a real AI app and the real Tally, in the test company. OpenCode is on the
+   owner's PC and has a Connect button; Claude Desktop is not installed there. The test company is a copy of real books,
+   so ask the owner which AI model may read it.
+3. Accuracy tests with small models, user documentation (drag the icon out of the `^` area; press Disconnect before
+   uninstalling), security review.
+4. Smaller: update the GitHub build steps that use Node 20; let the server mark log entries Tally saved differently.
 
 **Review and push**
 - Test a clean clone: `bun install --frozen-lockfile`, then the four checks and `bun run build:web`, in parallel.
