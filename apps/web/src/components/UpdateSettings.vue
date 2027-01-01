@@ -4,6 +4,7 @@ import { Download, RefreshCw } from "@lucide/vue";
 import { computed, nextTick, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import { useUnsavedWork } from "../composables/useEditingPing.ts";
 import { usePolling } from "../composables/usePolling.ts";
 import { formatDateTime } from "../lib/format.ts";
 import { useUpdateStore } from "../stores/update.ts";
@@ -26,6 +27,7 @@ const canInstall = computed(() => {
   return !!now?.newVersion && ["available", "ready", "failed"].includes(now.state);
 });
 const asking = ref(false);
+const unsaved = useUnsavedWork();
 function install(): void {
   asking.value = false;
   void store.install();
@@ -105,14 +107,18 @@ watch(
     <ConfirmDialog
       :open="asking"
       title="Install the update and restart?"
-      confirm-label="Install and restart"
+      :confirm-label="unsaved ? 'Lose it and restart' : 'Install and restart'"
+      :danger="unsaved"
       @cancel="asking = false"
       @confirm="install"
     >
       <p>
-        Open Tally MCP closes for a short while and starts again. Anything typed here and not saved
-        is lost when you reload the page afterwards.
+        Open Tally MCP closes for a short while and starts again. This page then signs out: open it
+        again from the Windows Start menu, or from the icon near the clock.
       </p>
+      <MessageBox v-if="unsaved" kind="warning">
+        You have typed something that is not saved. It will be lost. Press Cancel and save it first.
+      </MessageBox>
     </ConfirmDialog>
   </section>
 </template>

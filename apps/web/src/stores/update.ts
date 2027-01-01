@@ -1,6 +1,6 @@
 /**
  * The program's own updates. During a restart the app goes away for a while, and comes back, maybe
- * as a newer version; the page then needs reloading.
+ * as a newer version. Every sign-in ends when it starts, so the page is then signed out.
  */
 import { type UpdatePreferences, type UpdateStatus, UpdateStatusSchema } from "@otm/shared";
 import { defineStore } from "pinia";
@@ -12,6 +12,8 @@ import { ApiFailure, messageOf, request } from "../api/client.ts";
 const LOOK_MS = 2000;
 /** After this long without coming back, the user is told what to do. */
 export const SLOW_MS = 2 * 60 * 1000;
+/** Where the page keeps the version it saw last, to tell of an update after the next sign-in. */
+export const SEEN_VERSION = "version";
 
 export const useUpdateStore = defineStore("update", () => {
   const status = ref<UpdateStatus | null>(null);
@@ -21,9 +23,13 @@ export const useUpdateStore = defineStore("update", () => {
   /** The version being left, and whether the app has stopped answering. */
   const restart = ref<{ from: string; gone: boolean; since: number } | null>(null);
   const slow = ref(false);
+  /** The restart for an update ended this page's sign-in. */
+  const endedByUpdate = ref(false);
   /** The version the page was loaded with, and a newer one the app runs now. */
   const loadedVersion = ref("");
   const updatedTo = ref("");
+  /** The page itself is still the one of the old version. */
+  const reloadNeeded = ref(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const restarting = computed(() => restart.value !== null);
@@ -35,8 +41,16 @@ export const useUpdateStore = defineStore("update", () => {
   });
 
   function noticeVersion(version: string): void {
-    if (!loadedVersion.value) loadedVersion.value = version;
-    else if (version !== loadedVersion.value) updatedTo.value = version;
+    endedByUpdate.value = false;
+    const seen = globalThis.localStorage?.getItem(SEEN_VERSION);
+    if (!loadedVersion.value) {
+      loadedVersion.value = version;
+      if (seen && seen !== version) updatedTo.value = version;
+    } else if (version !== loadedVersion.value) {
+      updatedTo.value = version;
+      reloadNeeded.value = true;
+    }
+    globalThis.localStorage?.setItem(SEEN_VERSION, version);
   }
 
   const ask = (method: "GET" | "POST" | "PUT", path: string, body?: unknown) =>
@@ -56,19 +70,19 @@ export const useUpdateStore = defineStore("update", () => {
     let next: UpdateStatus;
     try {
       next = await ask("GET", "/api/update");
-    } catch {
-      waiting.gone = true;
+    } catch (failure) {
+      // "Not signed in" is the program answering again: nothing more can be asked from here.
+      if (failure instanceof ApiFailure && failure.status === 401) {
+        stop();
+        endedByUpdate.value = true;
+      } else waiting.gone = true;
       return;
     }
     status.value = next;
     noticeVersion(next.currentVersion);
     // Back as another version, back as the same one, or the install never started.
     const over = next.currentVersion !== waiting.from || waiting.gone || next.state === "failed";
-    if (over) {
-      restart.value = null;
-      slow.value = false;
-      clearTimeout(timer);
-    }
+    if (over) stop();
   }
 
   function follow(from: string): void {
@@ -83,10 +97,11 @@ export const useUpdateStore = defineStore("update", () => {
     again();
   }
 
-  /** Stops looking, for tests. */
+  /** Stops looking. */
   function stop(): void {
     clearTimeout(timer);
     restart.value = null;
+    slow.value = false;
   }
 
   async function refresh(): Promise<void> {
@@ -142,6 +157,8 @@ export const useUpdateStore = defineStore("update", () => {
     restarting,
     slow,
     updatedTo,
+    reloadNeeded,
+    endedByUpdate,
     waitingVersion,
     noticeVersion,
     refresh,

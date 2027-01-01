@@ -15,14 +15,16 @@ const reload = () => location.reload();
         menu. Nothing in Tally was changed by the update.
       </template>
       <template v-else>
-        <strong>Installing the update.</strong> Open Tally MCP is restarting. Wait a moment; this
-        page carries on by itself.
+        <strong>Installing the update.</strong> Open Tally MCP is restarting, and this page will
+        then sign out. Open it again from the Windows Start menu, or from the icon near the clock.
       </template>
     </MessageBox>
     <MessageBox v-else-if="store.updatedTo" kind="success">
-      <strong>Open Tally MCP was updated to version {{ store.updatedTo }}.</strong> Reload this page
-      to use it.
-      <div><q-btn outline no-caps label="Reload the page" @click="reload" /></div>
+      <strong>Open Tally MCP was updated to version {{ store.updatedTo }}.</strong>
+      <template v-if="store.reloadNeeded">
+        Reload this page to use it.
+        <div><q-btn outline no-caps label="Reload the page" @click="reload" /></div>
+      </template>
     </MessageBox>
   </div>
 </template>

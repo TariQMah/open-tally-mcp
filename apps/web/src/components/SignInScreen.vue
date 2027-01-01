@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { useSessionStore } from "../stores/session.ts";
+import { useUpdateStore } from "../stores/update.ts";
 import MessageBox from "./MessageBox.vue";
 
 const session = useSessionStore();
+const update = useUpdateStore();
 const linked = location.pathname === "/approvals" && location.search.includes("draft=");
 </script>
 
@@ -24,16 +26,23 @@ const linked = location.pathname === "/approvals" && location.search.includes("d
     <template v-else>
       <h2>Please open this page again from the app</h2>
       <MessageBox v-if="session.problem" kind="warning">{{ session.problem }}</MessageBox>
+      <MessageBox v-if="update.restarting || update.endedByUpdate">
+        Open Tally MCP restarted to install an update, so this page has signed out.
+      </MessageBox>
       <p>
-        You are not signed in, or your sign-in has ended. For your safety this page can only be
-        opened by the Open Tally MCP app on this computer.
+        You are not signed in, or your sign-in has ended. It ends each time the program starts, for
+        example after an update. For your safety this page can only be opened by the Open Tally MCP
+        app on this computer.
       </p>
       <MessageBox v-if="linked">
         The entry you were sent to opens by itself once you have signed in.
       </MessageBox>
       <ol class="steps">
         <li>Close this tab.</li>
-        <li>Start <strong>Open Tally MCP</strong> from the Windows Start menu.</li>
+        <li>
+          Start <strong>Open Tally MCP</strong> from the Windows Start menu, or click its icon near
+          the clock.
+        </li>
         <li>The page opens again, signed in.</li>
       </ol>
     </template>
