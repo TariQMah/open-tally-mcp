@@ -263,16 +263,23 @@ export function netResult(reportLines: readonly ReportLine[]): string | false {
   const main = reportLines.filter((line) => line.level === "main");
   // Should a release of Tally send one, it is not said twice.
   if (main.some((line) => RESULT_LINE.test(line.name))) return false;
-  let net = 0;
+  let credit = 0;
+  let debit = 0;
   for (const line of main) {
     if (SUBTOTAL_LINE.test(line.name)) continue;
-    net += line.amount.side === "credit" ? line.amount.amountPaise : -line.amount.amountPaise;
+    if (line.amount.side === "credit") credit += line.amount.amountPaise;
+    else debit += line.amount.amountPaise;
   }
+  const net = credit - debit;
   const result =
     net === 0
       ? "Net result for the period: ₹0.00, neither profit nor loss"
       : `Net ${net < 0 ? "loss" : "profit"} for the period: ${rupees(Math.abs(net))}`;
-  return `${result} (income less costs and expenses in the lines above).`;
+  // Both sides too, or a model adds the lines itself and can get it wrong.
+  return (
+    `Total of the credit lines above (income): ${rupees(credit)}. ` +
+    `Total of the debit lines (costs and expenses): ${rupees(debit)}. ${result}.`
+  );
 }
 
 function reportLine(call: Call, line: ReportLine): string {

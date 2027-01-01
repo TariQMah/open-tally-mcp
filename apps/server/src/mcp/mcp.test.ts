@@ -195,7 +195,7 @@ describe("reading", () => {
     expect(profit).toContain('"Indirect Expenses": ₹1,500.00 debit\n    "Rent": ₹1,500.00 debit');
     expect(profit).not.toContain("Nett");
     // Counting the indented parts too would say ₹1,000.00.
-    expect(profit).toContain("Net profit for the period: ₹500.00 (");
+    expect(profit).toContain("Net profit for the period: ₹500.00.");
 
     const rent = (paise: number) =>
       t.fake.addVoucher({
@@ -211,7 +211,7 @@ describe("reading", () => {
     rent(300_50);
     const loss = await report();
     expect(loss).toContain('"Rent": ₹2,300.50 debit');
-    expect(loss).toContain("Net loss for the period: ₹300.50 (");
+    expect(loss).toContain("Net loss for the period: ₹300.50.");
     expect(loss).not.toContain("Net profit");
   });
 
@@ -223,6 +223,8 @@ describe("reading", () => {
     });
     const books = [line("Net Sales", "credit", 900_00), line("Net Purchases", "debit", 400_00)];
     expect(netResult(books)).toContain("Net profit for the period: ₹500.00");
+    expect(netResult(books)).toContain("(income): ₹900.00.");
+    expect(netResult(books)).toContain("(costs and expenses): ₹400.00.");
     expect(netResult([...books, line("Nett Profit and Commission", "debit", 100_00)])).toContain(
       "Net profit for the period: ₹400.00",
     );
@@ -230,7 +232,7 @@ describe("reading", () => {
       expect(netResult([...books, line(name, "debit", 500_00)])).toBe(false);
     }
     for (const name of ["Gross Profit", "Gross Profit c/o", "Gross Loss b/f"]) {
-      expect(netResult([...books, line(name, "credit", 500_00)])).toContain("₹500.00");
+      expect(netResult([...books, line(name, "credit", 500_00)])).toBe(netResult(books));
     }
   });
 
