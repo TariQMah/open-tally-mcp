@@ -38,4 +38,4 @@ export const periodFields = {
   to: textField("End date, instead of period."),
 };
 
-export const readOnly: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+export const readOnly: ToolAnnotations = {  readOnlyHint: true,  destructiveHint: false,  idempotentHint: true,  openWorldHint: false,};
