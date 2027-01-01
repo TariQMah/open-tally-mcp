@@ -94,6 +94,11 @@ async function confirm(): Promise<void> {
 const guard = useGuardedSave(() => undefined);
 const keep = (days: LogRetention) => void guard.apply({ logRetentionDays: days });
 
+const outcomeText = (entry: LogEntry): string =>
+  store.savedDifferently(entry) ? "Saved, check in Tally" : OUTCOMES[entry.outcome];
+const outcomeTone = (entry: LogEntry): string =>
+  store.savedDifferently(entry) ? "unknown" : entry.outcome;
+
 function title(entry: LogEntry): string {
   const side = entry.after ?? entry.before;
   const what = side && "group" in side ? "ledger" : (side?.type ?? entry.target);
@@ -195,7 +200,7 @@ useLayer({ actions: logActions });
         tabindex="0"
         class="card entry-card"
         :class="`entry-card--${entry.operation}`"
-        :aria-label="`${title(entry)} ${OUTCOMES[entry.outcome]} ${formatDateTime(entry.at)}`"
+        :aria-label="`${title(entry)} ${outcomeText(entry)} ${formatDateTime(entry.at)}`"
       >
         <header class="card__head">
           <q-checkbox
@@ -207,8 +212,8 @@ useLayer({ actions: logActions });
           <div class="card__summary">
             <h2 class="card__title">
               <span class="chip" :class="`chip--${entry.operation}`">{{ title(entry) }}</span>
-              <span class="chip" :class="`chip--${entry.outcome}`">
-                {{ OUTCOMES[entry.outcome] }}
+              <span class="chip" :class="`chip--${outcomeTone(entry)}`">
+                {{ outcomeText(entry) }}
               </span>
               <span class="meta">{{ formatDateTime(entry.at) }}</span>
             </h2>

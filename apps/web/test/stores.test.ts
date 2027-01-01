@@ -83,4 +83,24 @@ describe("notes, settings and log", () => {
     store.filters.search = "vehicle";
     expect(store.visible.map((entry) => entry.id)).toEqual(["l2"]);
   });
+
+  test("marks an entry Tally saved differently", async () => {
+    const api = freshApp();
+    const draft = api.state.drafts[0]!;
+    api.state.drafts[0] = {
+      ...draft,
+      status: "posted",
+      tallyResult: { ok: false, message: "Tally gave it another date." },
+    };
+    api.state.log[0]!.draftId = draft.id;
+    api.state.log[1]!.draftId = api.state.drafts[1]!.id;
+    const store = useLogStore();
+    await store.load();
+    expect(store.entries!.map((entry) => store.savedDifferently(entry))).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
 });
