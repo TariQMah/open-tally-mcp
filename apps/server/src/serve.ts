@@ -266,15 +266,20 @@ async function start(
   }
 }
 
+/**
+ * How long a request may take without a byte sent, in seconds (Bun's most). Posting can wait a long
+ * while for Tally, and a PIN reset waits for the Windows boxes (`windows-confirm/ask.ts`).
+ */
+export const IDLE_TIMEOUT_S = 255;
+
 /** `null` when something already has the port. */
-function listen(wanted: number) {
+export function listen(wanted: number, idleTimeout = IDLE_TIMEOUT_S) {
   try {
     return Bun.serve({
       hostname: "127.0.0.1",
       port: wanted,
       maxRequestBodySize: MAX_BODY_BYTES,
-      // Posting can wait a long while for Tally.
-      idleTimeout: 255,
+      idleTimeout,
       fetch: () => new Response("Starting.", { status: 503 }),
     });
   } catch (failure) {
