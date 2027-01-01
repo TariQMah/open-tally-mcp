@@ -147,7 +147,24 @@ ask for it. Five wrong tries lock it for 15 minutes. Each further five wrong tri
 without it. AI apps are given the accepted notes in every chat, so look through them on **Companies** from time to
 time.
 
-**Write the PIN down safely.** The app has no way to reset a forgotten PIN.
+#### If you forget the PIN
+
+1. On **Settings > Approval PIN**, press **Forgot the PIN?**, then **Ask Windows**.
+2. A Windows box appears. Use Windows Hello (your face, fingerprint or Windows PIN). If Windows Hello is not set up, type
+   the password of the Windows account you are signed in with. Open Tally MCP never sees it.
+3. The PIN is removed. Set a new one.
+
+Only the PIN is removed. Nothing is approved or changed in Tally. If AI apps were allowed to use **Direct Write**, this is
+changed back to **Write after Approval**; turn it on again if you want it.
+
+A notice then stays at the top of the page until you press **OK, I have seen this**, and the date of the last reset
+stays under **Approval PIN**. If you did not reset the PIN, look at the Log, change your Windows password and set a new
+PIN.
+
+- The box is on the computer where Open Tally MCP runs, and closes after 2 minutes. It can be opened 3 times in
+  15 minutes. Wrong Windows passwords count with Windows too, which may lock your account for a while.
+- Your Windows account needs a password or Windows Hello. Without either, Windows cannot confirm that it is you, and the
+  PIN cannot be reset.
 
 ## Company notes
 
