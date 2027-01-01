@@ -771,6 +771,21 @@ describe("ledgers", () => {
     expect(other.status).toBe("refused");
   });
 
+  test("an entry is written to a ledger under its real name, emoji and all", async () => {
+    const name = "Puja \u2764\uFE0F Fund";
+    h.fake.addLedger(name, "Indirect Expenses");
+    const draft = await pending(
+      create({
+        lines: [
+          { ledger: name, debit: "5" },
+          { ledger: "Cash", credit: "5" },
+        ],
+      }),
+    );
+    expect((await approve(draft)).status).toBe("posted");
+    expect(h.fake.vouchers[0]?.lines.map((l) => l.ledger)).toContain(name);
+  });
+
   test("an existing name is not created again", async () => {
     const outcome = await submit({
       target: "ledger",

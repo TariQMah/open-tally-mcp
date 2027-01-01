@@ -4,12 +4,17 @@
  */
 
 /**
- * Format characters, tag characters and the second set of variation selectors. The two joiners
- * that Indian scripts need (U+200C and U+200D) stay.
+ * Format characters, and everything Unicode says to show as nothing: tag characters, variation
+ * selectors, fillers and the like. The two joiners that Indian scripts need (U+200C and U+200D)
+ * stay.
  */
-const HIDDEN_CHARS = /(?!\u200C|\u200D)(?:\p{Cf}|[\u{E0000}-\u{E007F}]|[\u{E0100}-\u{E01EF}])/gu;
+const HIDDEN_CHARS = /(?!\u200C|\u200D)[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
-export const stripHidden = (text: string): string => text.replace(HIDDEN_CHARS, "");
+/** One joiner shapes a letter. More in a row show nothing new. */
+const JOINER_RUN = /([\u200C\u200D])[\u200C\u200D]+/g;
+
+export const stripHidden = (text: string): string =>
+  text.replace(HIDDEN_CHARS, "").replace(JOINER_RUN, "$1");
 
 /** One line, without hidden or control characters. */
 export const oneLine = (text: string): string =>

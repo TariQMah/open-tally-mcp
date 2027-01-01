@@ -449,6 +449,41 @@ describe("characters a person cannot see", () => {
   });
 });
 
+describe("names with an emoji or a joiner", () => {
+  test("are shown without the emoji's invisible part, and still find the real ledger", async () => {
+    const name = "Puja \u2764\uFE0F Fund";
+    const seen = "Puja \u2764 Fund";
+    const ledger = t.fake.addLedger(name, "Indirect Expenses");
+    const hindi = t.fake.addLedger("पक\u094D\u200Dष Traders", "Indirect Expenses");
+    try {
+      for (const hide of [false, true]) {
+        t.settings.hideSensitive = hide;
+        t.submitted.length = 0;
+        const found = await ok("find_master", { query: seen });
+        expect(found).toContain(`"${seen}"`);
+        expect(found).toContain("Details of");
+        expect(found).not.toContain("\uFE0F");
+        expect(await ok("get_ledger_statement", { ledger: seen })).toContain("Opening balance");
+        await ok("save_voucher", {
+          type: "payment",
+          date: "2026-06-02",
+          debit_ledger: seen,
+          credit_ledger: "Cash",
+          amount: 5,
+        });
+        expect(t.submitted[0]?.request).toMatchObject({ after: { lines: [{ ledger: name }, {}] } });
+        // With nothing hidden, the name as the user may type it finds it too.
+        if (!hide) {
+          expect(await ok("get_ledger_statement", { ledger: name })).toContain("Opening balance");
+        }
+        expect(await ok("find_master", { query: "पक\u094D\u200Dष Traders" })).toContain(hindi.name);
+      }
+    } finally {
+      for (const added of [ledger, hindi]) t.fake.ledgers.splice(t.fake.ledgers.indexOf(added), 1);
+    }
+  });
+});
+
 describe("hiding private details", () => {
   const SECRETS = [
     "ABCPE1234F",
