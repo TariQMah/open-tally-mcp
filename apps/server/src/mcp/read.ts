@@ -9,6 +9,7 @@ import {
   findLedger,
   findNamed,
   findVoucherById,
+  nearNames,
   type Call,
 } from "./call.ts";
 import { ToolError } from "./errors.ts";
@@ -546,19 +547,40 @@ async function findVoucherType(call: Call, company: string, name: string): Promi
   return findNamed(call, types, wanted, "voucher type").name;
 }
 
+/** Said when the words searched for are not part of any ledger's name. */
+async function noLedgerNamed(call: Call, company: string, text: string): Promise<string | false> {
+  const ledgers = await call.tally.ledgers(company);
+  const wanted = text.toLowerCase();
+  const names = ledgers.flatMap((l) => [l.name, ...l.aliases]);
+  if (names.some((n) => n.toLowerCase().includes(wanted))) return false;
+  const near = nearNames(
+    text,
+    ledgers.map((l) => l.name),
+  ).map((n) => call.shown.text(n));
+  return (
+    `No ledger name contains "${call.shown.clean(text)}". ` +
+    (near.length > 0
+      ? `If a party was meant, it may be ${near.join(" or ")}: search with "ledger".`
+      : "If a party was meant, it is not in the books: tell the user instead of searching again.")
+  );
+}
+
 const searchVouchers: Tool = {
   name: "search_vouchers",
   title: "Search entries",
   description:
     "Find vouchers (entries) by period, ledger or party, type, amount or words, with totals. " +
-    'Example: {"ledger": "Rent", "period": "last quarter"}.',
+    "Without a period it searches this financial year. Ask for several years only if the user " +
+    'wants them: that is slow for Tally. Example: {"ledger": "Rent", "period": "last quarter"}.',
   write: false,
   annotations: readOnly,
   properties: {
     ...periodFields,
     ledger: textField("Ledger or party name."),
     voucher_type: textField("For example Payment, Receipt, Journal, Contra, Sales."),
-    text: textField("Words in the narration, number, reference or ledger names."),
+    text: textField(
+      'Words in the narration, number, reference or ledger names. For one party, use "ledger".',
+    ),
     amount: textField("Exact voucher total in rupees."),
     min_amount: textField("Smallest total."),
     max_amount: textField("Largest total."),
@@ -593,10 +615,16 @@ const searchVouchers: Tool = {
     };
     const found = await call.tally.searchVouchers(name, query, call.read);
     const { shown } = call;
+    // Often a party that is not in the books: say so, or the same search is tried again.
+    const noLedger =
+      text !== undefined && ledger === undefined && (found.total === 0 || !found.complete)
+        ? await noLedgerNamed(call, name, text)
+        : false;
     if (found.total === 0) {
       return lines(
         !found.complete && partial(found.covered),
         `No entries found in ${shown.text(name)}, ${span(range)}, with these filters.`,
+        noLedger,
         company.lastEntry !== "" &&
           `The newest entry in this company is dated ${showDate(company.lastEntry)}.`,
       );
@@ -616,6 +644,7 @@ const searchVouchers: Tool = {
     const { rows, footer } = paginate(found.vouchers, page, "entries");
     return lines(
       !found.complete && partial(found.covered),
+      noLedger,
       found.complete
         ? `${found.total} entries in ${shown.text(name)}, ${span(range)}, oldest first. ` +
             `Their totals add up to ${rupees(total)}.`

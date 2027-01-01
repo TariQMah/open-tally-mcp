@@ -307,6 +307,32 @@ describe("reading", () => {
     expect(await fails("search_vouchers", { from: "1 April" })).toContain("has no year");
   });
 
+  test("a party that is not in the books is said to be so", async () => {
+    // By ledger name: refused before any entry is read.
+    t.fake.requests.length = 0;
+    expect(
+      await fails("search_vouchers", {
+        ledger: "Zenith Mills",
+        from: "1 Apr 2004",
+        to: "31 Mar 2027",
+      }),
+    ).toContain('There is no ledger "Zenith Mills"');
+    expect(t.fake.requests.filter((r) => r.includes("<ID>OtmVouchers</ID>"))).toHaveLength(0);
+
+    // By words: the search is still done, as the words may be in a narration.
+    const none = await ok("search_vouchers", { text: "Zenith Mills" });
+    expect(none).toContain("No entries found");
+    expect(none).toContain('No ledger name contains "Zenith Mills".');
+    expect(none).toContain("not in the books");
+    expect(await ok("search_vouchers", { text: "Asha Store Co" })).toContain(
+      'it may be "Asha Stores"',
+    );
+    expect(await ok("search_vouchers", { text: "april rent" })).not.toContain("No ledger name");
+    expect(await ok("search_vouchers", { text: "asha", period: "last FY" })).not.toContain(
+      "No ledger name",
+    );
+  });
+
   test("a read that Tally did not finish is never shown as whole", async () => {
     const real = t.ctx.tally;
     const covered = { from: "2026-04-01", to: "2026-04-30" };
