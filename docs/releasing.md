@@ -1,19 +1,83 @@
 # Releasing
 
-**Not finished: do not release yet.**
+**Do not release yet.** Install, update and uninstall work with unsigned test builds. Signing and a real GitHub
+release have never been run.
 
-Done (code committed, checks and unit tests passed): release command (`bun run release`, `scripts/release.ts`),
-`release.yml`, update check/download/signer check (`apps/server/src/update`), `/api/update`, Velopack hooks,
-start at sign-in, bridge copy in `%LOCALAPPDATA%\OpenTallyMCP\bin`. App id `Madrecha.OpenTallyMCP`; uninstall
-keeps the data folder `%LOCALAPPDATA%\OpenTallyMCP`.
+The release command is `bun run release` (`scripts/release.ts`), the unsigned build is made by
+`.github/workflows/release.yml`, and updates are in `apps/server/src/update`. App id `Madrecha.OpenTallyMCP`; data
+folder `%LOCALAPPDATA%\OpenTallyMCP`, with the copy that AI apps start in its `bin` folder.
 
-Proven on Windows (unsigned, test id): AOT build; `release --dry-run` packed 0.0.1 (package 50 MB, installer 59 MB).
+## Steps on the signing PC
 
-Not done: any install, update or uninstall test; loading Velopack's library in the built EXE; patches and other
-measurements; the normal build; signing; a GitHub release; the process-tree test (`taskkill /T`), also during an
-update; the go-between not blocking the bridge copy's replacement; this guide for the signing PC.
+Once:
 
-The web page does not yet show updates or send `POST /api/update/editing`.
+1. Install Bun 1.5.0, Git, GitHub CLI (`gh auth login`, with write access to the repository) and the .NET SDK 10.
+   The release command installs Velopack's packer, which brings its own `signtool`, into `.local/vpk`.
+2. Create `.local/release.json` (never committed):
+   `{ "certificateThumbprint": "<40 hex characters>" }`, or `"certificateSubject"` instead. `timestampUrl` is optional;
+   the default is GlobalSign's.
+3. Plug in the USB token with its driver, and check that the certificate's organisation (`O=`) is exactly
+   `Madrecha Solutions Private Limited`. Installed copies refuse any update signed otherwise.
 
-For install tests build with `OTM_BUILD` (see `update/build.ts`) and set a dead Tally port in the test data
-folder first. No test install, uncommitted work of this task or temporary Windows folder is left.
+Each release:
+
+1. Raise `version` in `package.json`, add a `## <version>` section to `CHANGELOG.md`, and push to `main`. The build
+   starts because `package.json` changed; wait for both of its jobs, build and attest.
+2. `git pull`, then `bun install --frozen-lockfile` and `bun run release`. Enter the token's PIN when asked.
+3. Check the draft release on GitHub, try its installer, then press Publish.
+
+## Proven on Windows
+
+1 January 2027, Windows 11, unsigned builds, test app id and data folder, a fake Tally.
+
+- Silent install: program in `%LOCALAPPDATA%\<app id>`, Start menu shortcut, uninstall entry, start at sign-in
+  entry (`--background`), bridge copy in `bin`. A silent install does not start the app.
+- The installed app listens on `127.0.0.1` only, serves the web page, loads Velopack's library from the AOT EXE, and
+  answers an AI app through the bridge copy.
+- Update from a local folder while a bridge was open and a post was waiting in Tally: the patch was downloaded, the
+  rebuilt package was checked, the app waited for the post to finish and then restarted as the new version. Database,
+  log and settings stayed. The open bridge carried on without an error, and its copy was replaced (the old one stays
+  as `.old` until no bridge uses it).
+- A bridge started while the installed EXE is briefly missing waits for it instead of running as the app itself.
+- `taskkill /T` on the bridge or on its parent leaves the app running, also right after an update.
+- Uninstall: app and bridges ended; program folder, shortcut, uninstall entry, sign-in entry and `bin` removed.
+  Database, log and update settings are kept, and a later install uses them.
+- A production-configured build refused an unsigned update and stayed on its version. A package holding another
+  publisher's validly signed EXE is refused too.
+- The normal (non-AOT) build: install, start, web page, bridge, uninstall.
+
+## Measured
+
+| What | Size or time |
+|---|---|
+| AOT EXE | 95 MB (normal build: 171 MB) |
+| Installer | 59 MB |
+| Full update package | 50 MB |
+| Patch between two builds differing only in version | 10 KB (a real code change will be larger) |
+| Making a patch | about 1 minute |
+| App unavailable during an update | about 6 seconds |
+
+## Not proven
+
+- Signing with the USB token, timestamps, and the checks `release` makes on signed files.
+- A real GitHub release: the download from Actions, `gh attestation verify`, and updating from GitHub. The separate
+  attest job has not run.
+- The installer run by hand (not silent), removal from Windows Settings, the message shown at uninstall, and the start
+  at the next sign-in. Windows SmartScreen and antivirus programs with a signed installer.
+- A PC other than the development PC, a real AI app and a real Tally together with an installed copy.
+
+To repeat an install test, build with `OTM_BUILD` (see `update/build.ts`): another app id, data folder, start entry
+and port, a folder as update source, `"signer": ""` and `"quiet": true`. Put a dead or fake Tally port in the test data
+folder before the first start. Then `bun run release --dry-run --from <build folder>`, with `--previous` for the patch.
+The first run of a newly unpacked .NET SDK adds its tools folder to the user's PATH; remove it if the SDK is temporary.
+
+## Known limits
+
+- **Uninstall leaves AI apps' settings as they are.** Their entries still name the deleted bridge copy, and the AI app
+  reports that the server does not start. Disconnect in the web page before uninstalling, or remove the entry by hand.
+  The uninstall does not edit other programs' settings.
+- The signer is matched by the organisation name only, not by the country or the certificate.
+- While an update starts, new changes are refused with a message to try again in a minute. Velopack's updater waits
+  60 seconds for the app to end and then ends it, so it is only started once nothing is being sent.
+- An AI app that ends a Windows job object with no silent breakaway would also end the app (`connect-notes.md`).
+- Each update check that ends in a refusal downloads the package again the next day.
