@@ -1,14 +1,34 @@
 /** One Tally client per address, so that all requests go through one queue. */
 import type { TallyAddress } from "@otm/shared";
-import { TallyClient, TallyTransport, type SendOptions } from "@otm/tally";
+import {
+  TallyClient,
+  TallyError,
+  TallyTransport,
+  type SendOptions,
+  type TallyErrorCode,
+} from "@otm/tally";
+
+/** Failures that mean Tally is not there to talk to. */
+const GONE: readonly TallyErrorCode[] = ["not_running", "wrong_port", "connection_lost"];
 
 export class CountingTransport extends TallyTransport {
   /** Goes up whenever a write is handed to the transport: "was anything sent?". */
   writes = 0;
 
+  /** Whether Tally answered the last time it was asked; `null` before that. */
+  answering: boolean | null = null;
+
   override send(xml: string, options: SendOptions = {}): Promise<string> {
     if (options.write) this.writes++;
-    return super.send(xml, options);
+    const reply = super.send(xml, options);
+    // Watches the reply without changing what the caller gets. A slow or busy Tally says nothing.
+    void reply.then(
+      () => (this.answering = true),
+      (failure: unknown) => {
+        if (failure instanceof TallyError && GONE.includes(failure.code)) this.answering = false;
+      },
+    );
+    return reply;
   }
 }
 

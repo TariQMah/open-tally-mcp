@@ -43,8 +43,11 @@ Browser (setup, approvals, logs) ---------+          |
                                                   SQLite
 ```
 
-One EXE has two roles: the background process, and a thin `mcp` bridge for apps that start a command.
+One EXE has these roles: the background process, and a thin `mcp` bridge for apps that start a command.
 Only the background process talks to Tally. It sends requests one at a time, so Tally is not overloaded.
+
+On Windows the installed app also shows an icon near the clock (asked for by the owner), drawn by a third role,
+`tray`, in a process of its own: a fault there cannot stop a post, and the app works fully without it.
 
 ## 4. Modes
 

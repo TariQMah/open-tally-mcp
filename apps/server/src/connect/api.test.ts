@@ -45,7 +45,12 @@ beforeEach(async () => {
     core: h.core,
     webFiles: new Map(),
     port: () => PORT,
-    control: { token: "control-token", openPage: () => {} },
+    control: {
+      token: "control-token",
+      openPage: () => undefined,
+      trayStatus: () => ({ waiting: 0, unfinished: 0, tally: "unknown" }),
+      quit: () => undefined,
+    },
     connect: new Connect(machine.env),
   });
   const signedIn = await app.request("/api/session", {

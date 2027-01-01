@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { readConnection } from "../connection.ts";
+import { readConnection, wasQuit } from "../connection.ts";
 
 /** The argument that starts the background process without opening a browser. */
 export const BACKGROUND_FLAG = "--background";
@@ -18,6 +18,8 @@ export interface BridgeOptions {
   write?: (line: string) => void;
   /** Where the running app is, or `null` when it has not written that yet. */
   connection?: () => { port: number; mcpToken: string } | null;
+  /** The user chose "Quit" and the app has not been started since. */
+  quit?: () => boolean;
   /** Starts the background process. Must not write to this process's stdout. */
   start?: () => void;
   /** How long to wait for the background process to answer after starting it. */
@@ -95,12 +97,25 @@ function neverSent(error: unknown): boolean {
 
 class BridgeError extends Error {}
 
+/**
+ * After the user has quit the app, only a request that asks it for something starts it again.
+ * Notifications, pings and the open channel for the app's own news come by themselves.
+ */
+function needsApp({ id, method }: Message): boolean {
+  if (id === undefined || method === undefined) return false;
+  return method !== "ping" && method !== "subscriptions/listen";
+}
+
+const QUIT_MESSAGE =
+  "Open Tally MCP was quit. It starts again when it is next used, or from the Windows Start menu.";
+
 export async function runBridge(options: BridgeOptions = {}): Promise<void> {
   if (launchIfAsked()) return;
   const input = options.input ?? Bun.stdin.stream();
   const write = options.write ?? ((line: string) => void process.stdout.write(line));
   const connection = options.connection ?? (() => readConnection());
   const start = options.start ?? startBackground;
+  const quit = options.quit ?? (() => wasQuit());
   const startTimeoutMs = options.startTimeoutMs ?? 20_000;
 
   let protocolVersion: string | undefined;
@@ -256,6 +271,12 @@ export async function runBridge(options: BridgeOptions = {}): Promise<void> {
 
   async function handle(message: Message, abort: AbortController): Promise<void> {
     const id = message.method === undefined ? undefined : message.id;
+    if (!needsApp(message) && quit() && !(await healthy())) {
+      if (id === undefined) return;
+      if (message.method === "ping") send({ jsonrpc: "2.0", id, result: {} });
+      else fail(id, QUIT_MESSAGE);
+      return;
+    }
     try {
       const response = await post(message, abort.signal);
       const answered = await relay(response, id);

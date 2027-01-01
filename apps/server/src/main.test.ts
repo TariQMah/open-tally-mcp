@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { parseArgs } from "./args.ts";
-import { readConnection } from "./connection.ts";
+import { readConnection, wasQuit } from "./connection.ts";
 
 let dir: string;
 let port: number;
@@ -59,6 +59,7 @@ test("arguments", () => {
   expect(parseArgs(["serve", "--background"])).toEqual({ name: "serve", background: true });
   expect(parseArgs(["--background"])).toEqual({ name: "serve", background: true });
   expect(parseArgs(["mcp"])).toEqual({ name: "mcp" });
+  expect(parseArgs(["tray"])).toEqual({ name: "tray" });
   expect(parseArgs(["--nope"]).name).toBe("invalid");
 });
 
@@ -134,4 +135,20 @@ test("a Velopack hook exits at once, silently and without opening anything", asy
   expect(await hook.exited).toBe(0);
   expect(await new Response(hook.stdout).text()).toBe("");
   expect(await Bun.file(join(dir, "data.sqlite")).exists()).toBe(false);
+}, 30_000);
+
+test("Quit stops the program and is remembered until the next start", async () => {
+  const first = launch("--background");
+  await ready();
+  const found = readConnection(dir);
+  const headers = { Authorization: `Bearer ${found?.controlToken}` };
+  const status = await fetch(`http://127.0.0.1:${port}/control/tray`, { headers });
+  expect(await status.json()).toEqual({ waiting: 0, unfinished: 0, tally: "unknown" });
+  await fetch(`http://127.0.0.1:${port}/control/quit`, { method: "POST", headers });
+  expect(await first.exited).toBe(0);
+  expect(readConnection(dir)).toBeNull();
+  expect(wasQuit(dir)).toBe(true);
+  launch("--background");
+  await ready();
+  expect(wasQuit(dir)).toBe(false);
 }, 30_000);

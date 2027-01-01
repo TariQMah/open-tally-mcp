@@ -31,7 +31,12 @@ async function deleteAll(): Promise<{ deleted: number; message?: string | undefi
     core: h.core,
     webFiles: new Map(),
     port: () => PORT,
-    control: { token: "x", openPage: () => undefined },
+    control: {
+      token: "x",
+      openPage: () => undefined,
+      trayStatus: () => ({ waiting: 0, unfinished: 0, tally: "unknown" }),
+      quit: () => undefined,
+    },
   });
   const origin = `http://127.0.0.1:${PORT}`;
   const headers = { host: `127.0.0.1:${PORT}`, origin };

@@ -16,20 +16,31 @@ import { embeddedWebFiles } from "./web.ts";
 
 let h: Harness;
 let app: Hono;
-let opened: number;
+let opened: string[];
+let quits: number;
 const HOST = `127.0.0.1:${PORT}`;
 const ORIGIN = `http://${HOST}`;
 
 beforeEach(() => {
   h = harness();
-  opened = 0;
+  opened = [];
+  quits = 0;
   const mcp = new Hono().all("/", (c) => c.text("mcp"));
   app = createApp({
     core: h.core,
     webFiles: new Map([["/index.html", new Blob(["page"], { type: "text/html" })]]),
     port: () => PORT,
     mcp,
-    control: { token: "control-token", openPage: () => void opened++ },
+    control: {
+      token: "control-token",
+      openPage: (page) => void opened.push(page),
+      trayStatus: () => ({
+        waiting: h.core.drafts.countPending(),
+        unfinished: 0,
+        tally: "unknown",
+      }),
+      quit: () => void quits++,
+    },
   });
 });
 afterEach(async () => {
@@ -160,7 +171,46 @@ test("a second start can ask for the page only with the control token", async ()
     });
   expect((await post(h.core.auth.mcpToken)).status).toBe(401);
   expect((await post("control-token")).status).toBe(200);
-  expect(opened).toBe(1);
+  expect(opened).toEqual(["home"]);
+});
+
+test("the icon's routes take only the control token", async () => {
+  const signedIn = await signIn();
+  const ask = (path: string, method: string, headers: Record<string, string>) =>
+    app.request(path, { method, headers: { host: HOST, ...headers } });
+  const routes = [
+    ["/control/tray", "GET"],
+    ["/control/quit", "POST"],
+    ["/control/open?page=approvals", "POST"],
+  ] as const;
+  for (const [path, method] of routes) {
+    const refused = [
+      {},
+      { authorization: `Bearer ${h.core.auth.mcpToken}` },
+      { cookie: signedIn, origin: ORIGIN },
+    ] as Record<string, string>[];
+    for (const headers of refused) expect((await ask(path, method, headers)).status).toBe(401);
+    // A web page on another site cannot reach them even with the token.
+    const foreign = { authorization: "Bearer control-token", origin: "http://example.com" };
+    expect((await ask(path, method, foreign)).status).toBe(403);
+  }
+  expect(opened).toEqual([]);
+  expect(quits).toBe(0);
+});
+
+test("the icon reads the status, opens a page and quits", async () => {
+  const headers = { host: HOST, authorization: "Bearer control-token" };
+  const status = await app.request("/control/tray", { headers });
+  expect(await status.json()).toEqual({ waiting: 0, unfinished: 0, tally: "unknown" });
+  const open = (page: string) =>
+    app.request(`/control/open?page=${page}`, { method: "POST", headers });
+  expect((await open("approvals")).status).toBe(200);
+  expect((await open("updates")).status).toBe(200);
+  expect((await open("https://example.com")).status).toBe(400);
+  expect(opened).toEqual(["approvals", "updates"]);
+  expect((await app.request("/control/quit", { headers })).status).toBe(404);
+  expect((await app.request("/control/quit", { method: "POST", headers })).status).toBe(200);
+  expect(quits).toBe(1);
 });
 
 test("a large or broken body is refused", async () => {

@@ -24,6 +24,9 @@ const STOP_BRIDGES =
   "Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:OTM_DIR + '\\', " +
   "[StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force; Start-Sleep -Milliseconds 500";
 
+/** The icon looks every two seconds. */
+const ICON_CLOSE_MS = 3000;
+
 export async function runHook(event: string): Promise<void> {
   const data = dataDir();
   // Velopack starts hooks in the folder it is about to replace or remove, and a message box left
@@ -36,10 +39,12 @@ export async function runHook(event: string): Promise<void> {
     refreshBridge(data, install.exe);
   } else if (event === "--veloapp-uninstall") {
     await forgetStartAtLogin();
+    // Velopack ends the app by force, which leaves its address and access tokens behind. Without
+    // them the icon near the clock removes itself; forced to end, it would stay until pointed at.
+    removeConnectionFile(data);
+    await Bun.sleep(ICON_CLOSE_MS);
     await powershell(STOP_BRIDGES, { OTM_DIR: bridgeDir(data) });
     rmSync(bridgeDir(data), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    // Velopack ends the app by force, which leaves its address and access tokens behind.
-    removeConnectionFile(data);
     // Settings and the log stay, for a later install and because they are the user's records.
     if (!BUILD.quiet) {
       showMessage(

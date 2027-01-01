@@ -1,30 +1,42 @@
 /** The background process. */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Hono } from "hono";
 
 import { createApp } from "./app.ts";
 import { newToken } from "./auth.ts";
+import { CLOSING } from "./changes/service.ts";
 import type { AppContext } from "./changes/types.ts";
-import { readConnection, removeConnection, writeConnection } from "./connection.ts";
+import {
+  clearQuit,
+  markQuit,
+  readConnection,
+  removeConnection,
+  writeConnection,
+} from "./connection.ts";
 import { createCore, type Core } from "./core.ts";
 import { DatabaseError } from "./db/open.ts";
 import { openBrowser, showMessage } from "./desktop.ts";
 import { MAX_BODY_BYTES } from "./http/security.ts";
 import { logFile } from "./logfile.ts";
 import { dataDir } from "./paths.ts";
+import { TraySupervisor } from "./tray/supervisor.ts";
+import { PAGE_PATHS, type Page, type TrayStatus } from "./tray/view.ts";
 import { refreshBridge } from "./update/bridge-copy.ts";
 import { BUILD } from "./update/build.ts";
 import { velopackEngine } from "./update/engine.ts";
-import { findInstall } from "./update/locations.ts";
+import { bridgeExe, findInstall } from "./update/locations.ts";
 import { setStartAtLogin } from "./update/startup.ts";
 import { Updater } from "./update/updater.ts";
+import { spawnOutsideTree } from "./mcp/bridge.ts";
 import { VERSION } from "./version.ts";
 import { embeddedWebFiles, loadWebFiles } from "./web.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const UNKNOWN_CHECK_MS = 60_000;
+/** How often to see whether the icon near the clock is still there. */
+const ICON_CHECK_MS = 5000;
 /** How long a second start waits for the first to be ready. */
 const OTHER_COPY_WAIT_MS = 15_000;
 
@@ -101,9 +113,12 @@ async function start(
     throw failure;
   }
 
-  const link = (): string => `http://127.0.0.1:${wanted}/#code=${core.auth.createCode()}`;
-  const openPage = (): void => {
-    const url = link();
+  const link = (page: Page = "home"): string => {
+    const path = PAGE_PATHS[page];
+    return `http://127.0.0.1:${wanted}${path}#code=${core.auth.createCode()}`;
+  };
+  const openPage = (page: Page = "home"): void => {
+    const url = link(page);
     // Install tests read the link from the app's own log, as they must not open a browser.
     if (BUILD.quiet) note(`Sign in: ${url}`);
     if (headless()) console.log(`Sign in: ${url}`);
@@ -136,17 +151,45 @@ async function start(
     startAtLogin: (on) => (install ? setStartAtLogin(on, install.exe) : Promise.resolve(false)),
     note,
   });
+  // A process of its own, and only for the installed program on Windows.
+  const icon =
+    install && process.platform === "win32"
+      ? new TraySupervisor({
+          launch: () => {
+            const copy = bridgeExe(dir);
+            // The copy in the data folder: Velopack ends whatever runs from the install folder.
+            spawnOutsideTree([existsSync(copy) ? copy : install.exe, "tray"]);
+          },
+          note,
+        })
+      : null;
+  const trayStatus = (): TrayStatus => {
+    icon?.seen();
+    const answering = core.tally().transport.answering;
+    return {
+      waiting: core.drafts.countPending(),
+      unfinished: core.drafts.countUnknown(),
+      tally: answering === null ? "unknown" : answering ? "connected" : "not_connected",
+    };
+  };
+  const quit = (): void => {
+    note("Quit was chosen.");
+    markQuit(dir);
+    // Later, so that the reply leaves first.
+    setTimeout(() => void stop(), 200);
+  };
   const app = createApp({
     core,
     updates,
     webFiles,
     port: () => wanted,
-    control: { token: controlToken, openPage },
+    control: { token: controlToken, openPage, trayStatus, quit },
     note,
     ...(devOrigin ? { devOrigin } : {}),
     ...(mcpRoutes ? { mcp: mcpRoutes(core.context) } : {}),
   });
   server.reload({ fetch: app.fetch });
+  clearQuit(dir);
   writeConnection(
     {
       port: wanted,
@@ -179,6 +222,10 @@ async function start(
     inBackground(() => updates.recover());
     // Also done by Velopack's hooks; this repairs a copy that was in use or deleted then.
     inBackground(() => refreshBridge(dir, install.exe));
+    if (icon) {
+      inBackground(() => icon.start());
+      setInterval(() => inBackground(() => icon.tick()), ICON_CHECK_MS);
+    }
     const look = () => inBackground(() => updates.check());
     setTimeout(look, FIRST_UPDATE_CHECK_MS);
     setInterval(look, DAY);
@@ -191,10 +238,13 @@ async function start(
     if (stopping) return;
     stopping = true;
     note("Stopping.");
-    void held.stop();
+    icon?.stop();
     // Nothing new is sent to Tally, and what is being sent finishes (Tally requests have their
     // own time limits). Should Windows end the program first, the post is looked up at next start.
-    core.changes.hold();
+    core.changes.hold(CLOSING);
+    // The port is kept until then, so that no second copy starts while this one is still posting.
+    await core.changes.idle();
+    void held.stop();
     // Requests already here get their replies. A stream an AI app keeps open would never end,
     // hence the limit.
     const deadline = Date.now() + 10_000;

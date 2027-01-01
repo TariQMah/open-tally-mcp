@@ -56,6 +56,8 @@ const READ_ONLY = "The mode is Read Only, so nothing is changed in Tally.";
 /** While an update is about to stop the program. */
 export const UPDATING =
   "Open Tally MCP is being updated, so nothing was sent to Tally. Try again in a minute.";
+export const CLOSING =
+  "Open Tally MCP is closing, so nothing was sent to Tally. Try again in a minute.";
 const NOT_THERE =
   "Checked Tally: this change is not there, so nothing was saved. You can approve it again or " +
   "reject it.";
@@ -89,7 +91,8 @@ export class Changes implements ChangeService {
   #tail: Promise<unknown> = Promise.resolve();
   #quietUntil = 0;
   #quietFor = QUIET_MS;
-  #held = false;
+  /** Why new changes are refused, or `null` while they are accepted. */
+  #held: string | null = null;
 
   constructor(private readonly deps: ChangeDependencies) {}
 
@@ -108,10 +111,10 @@ export class Changes implements ChangeService {
    * Refuses new submits and approvals, so that the program can stop without cutting a post off.
    * Those already waiting still run: `idle` resolves after them. Returns how to accept again.
    */
-  hold(): () => void {
-    this.#held = true;
+  hold(reason: string = UPDATING): () => void {
+    this.#held = reason;
     return () => {
-      this.#held = false;
+      this.#held = null;
     };
   }
 
@@ -120,7 +123,7 @@ export class Changes implements ChangeService {
   }
 
   submit(request: ChangeRequest, origin: ChangeOrigin): Promise<ChangeOutcome> {
-    if (this.#held) return Promise.resolve(refused(UPDATING));
+    if (this.#held !== null) return Promise.resolve(refused(this.#held));
     return this.#queue(() => this.#submit(request, origin));
   }
 
@@ -427,7 +430,7 @@ export class Changes implements ChangeService {
 
   /** The user's approval of the revision they saw. */
   approve(id: string, revision: number): Promise<Draft> {
-    if (this.#held) return Promise.reject(new ChangeError(503, UPDATING));
+    if (this.#held !== null) return Promise.reject(new ChangeError(503, this.#held));
     return this.#queue(async () => {
       const stored = this.#requireAsSeen(id, revision);
       const { draft } = stored;

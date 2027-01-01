@@ -6,6 +6,7 @@ import type { Core } from "./core.ts";
 import { createApi } from "./http/api.ts";
 import { errorResponse } from "./http/errors.ts";
 import { limitBody, safeHeaders, sameSiteOnly, type Allowed } from "./http/security.ts";
+import { PageSchema, type Page, type TrayStatus } from "./tray/view.ts";
 import type { Updater } from "./update/updater.ts";
 import { serveWebFile, type WebFiles } from "./web.ts";
 
@@ -14,8 +15,15 @@ export interface AppOptions extends Allowed {
   webFiles: WebFiles;
   /** The MCP routes, mounted at /mcp. */
   mcp?: Hono;
-  /** Lets a second start of the program ask this one to open the page. */
-  control: { token: string; openPage(): void };
+  /** For a second start of the program and for the icon near the clock. */
+  control: {
+    token: string;
+    openPage(page: Page): void;
+    /** What the icon shows. */
+    trayStatus(): TrayStatus;
+    /** Stops the program, after the reply has left. */
+    quit(): void;
+  };
   note?(message: string): void;
   /** Updates and starting at sign-in. */
   updates?: Updater;
@@ -32,13 +40,24 @@ export function createApp(options: AppOptions): Hono {
   app.onError((failure, c) => errorResponse(failure, c, note));
   app.use("*", safeHeaders, sameSiteOnly(options), limitBody);
 
-  app.post("/control/open", (c) => {
+  app.use("/control/*", async (c, next) => {
     if (!sameSecret(bearer(c.req.header("authorization")), control.token)) {
       return c.json({ error: { message: "Not allowed." } }, 401);
     }
-    control.openPage();
+    return next();
+  });
+  app.post("/control/open", (c) => {
+    const page = PageSchema.safeParse(c.req.query("page") ?? "home");
+    if (!page.success) return c.json({ error: { message: "There is no such page." } }, 400);
+    control.openPage(page.data);
     return c.json({ ok: true });
   });
+  app.get("/control/tray", (c) => c.json(control.trayStatus()));
+  app.post("/control/quit", (c) => {
+    control.quit();
+    return c.json({ ok: true });
+  });
+  app.all("/control/*", (c) => c.json({ error: { message: "Not found." } }, 404));
 
   // Checked here as well as by the MCP routes, so that neither can forget it.
   app.use("/mcp/*", async (c, next) => {

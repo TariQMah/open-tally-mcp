@@ -204,6 +204,9 @@ await run([
   PRODUCT_NAME,
   "--packAuthors",
   PUBLISHER,
+  // The installer, the updater and the entry under Installed apps.
+  "--icon",
+  join(root, "assets/logo/app.ico"),
   "--runtime",
   "win-x64",
   "--outputDir",

@@ -48,6 +48,7 @@ const common = [
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",
   "--windows-hide-console",
+  `--windows-icon=${join(root, "assets/logo/app.ico")}`,
   "--windows-title=Open Tally MCP",
   "--windows-publisher=Madrecha Solutions Private Limited",
   // The updater compares this with the version on offer.
