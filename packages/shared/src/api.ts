@@ -31,6 +31,8 @@
  * GET    /api/settings            Settings
  * PUT    /api/settings            SettingsUpdate -> Settings
  * PUT    /api/settings/pin        PinRequest -> Settings
+ * POST   /api/settings/pin/reset  -> Settings, after Windows confirms the user; replies only then
+ * POST   /api/settings/pin/reset/seen -> Settings
  * GET    /api/connect             ConnectClientsResponse
  * POST   /api/connect/:id         ConnectActionResponse
  * DELETE /api/connect/:id         ConnectActionResponse
@@ -75,6 +77,15 @@ export type SessionRequest = z.infer<typeof SessionRequestSchema>;
 export const SessionResponseSchema = z.object({ signedIn: z.boolean() });
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 
+/** That a forgotten approval PIN was reset after Windows confirmed the user. */
+export const PinResetRecordSchema = z.object({
+  at: z.iso.datetime(),
+  directWriteTurnedOff: z.boolean(),
+  /** The notice on the web page was read. */
+  seen: z.boolean(),
+});
+export type PinResetRecord = z.infer<typeof PinResetRecordSchema>;
+
 export const StatusResponseSchema = z.object({
   version: z.string(),
   tally: TallyAddressSchema.extend({ connected: z.boolean(), message: z.string() }),
@@ -85,6 +96,8 @@ export const StatusResponseSchema = z.object({
   educationMode: z.boolean().nullable().optional(),
   /** Drafts whose outcome is `unknown`. The server always sends it. */
   needsCheck: z.int().nonnegative().optional(),
+  /** The last PIN reset; `null` if there never was one. The server always sends it. */
+  pinReset: PinResetRecordSchema.nullable().optional(),
 });
 export type StatusResponse = z.infer<typeof StatusResponseSchema>;
 

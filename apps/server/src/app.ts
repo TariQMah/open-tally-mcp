@@ -10,6 +10,8 @@ import { limitBody, safeHeaders, sameSiteOnly, type Allowed } from "./http/secur
 import { PageSchema, type Page, type TrayStatus } from "./tray/view.ts";
 import type { Updater } from "./update/updater.ts";
 import { serveWebFile, type WebFiles } from "./web.ts";
+import { confirmWithWindows, type Confirm } from "./windows-confirm/ask.ts";
+import { PinReset } from "./windows-confirm/reset.ts";
 
 export interface AppOptions extends Allowed {
   core: Core;
@@ -32,6 +34,10 @@ export interface AppOptions extends Allowed {
   updates?: Updater;
   /** The Connect buttons. Tests pass their own, so that no real settings are reached. */
   connect?: Connect;
+  /** How Windows is asked who is there. Tests pass a stand-in. */
+  confirm?: Confirm;
+  /** Aborts when the app stops, which closes an open Windows box. */
+  closing?: AbortSignal;
 }
 
 const bearer = (header: string | undefined): string =>
@@ -84,7 +90,9 @@ export function createApp(options: AppOptions): Hono {
   if (mcp) app.route("/mcp", mcp);
   app.all("/mcp/*", (c) => c.json({ error: { message: "Not found." } }, 404));
 
-  app.route("/api", createApi(core, options.updates, options.connect));
+  const confirm = options.confirm ?? confirmWithWindows;
+  const pinReset = new PinReset(core.auth, core.settings, confirm, options.closing);
+  app.route("/api", createApi(core, pinReset, options.updates, options.connect));
   app.get("*", (c) => serveWebFile(webFiles, c.req.path) ?? c.text("Not found.", 404));
 
   return app;

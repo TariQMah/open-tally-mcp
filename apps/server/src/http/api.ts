@@ -35,6 +35,7 @@ import type { Core } from "../core.ts";
 import { backupFiles, removeFiles } from "../db/backups.ts";
 import { UpdateBlocked, type Updater } from "../update/updater.ts";
 import { VERSION } from "../version.ts";
+import type { PinReset } from "../windows-confirm/reset.ts";
 import { EducationCheck } from "./education.ts";
 import { parse, parseBody, RequestError } from "./errors.ts";
 import { MasterCache } from "./masters.ts";
@@ -42,7 +43,12 @@ import { needsPin } from "./weakens.ts";
 
 const COOKIE = "otm_session";
 
-export function createApi(core: Core, updates?: Updater, connect = new Connect()): Hono {
+export function createApi(
+  core: Core,
+  pinReset: PinReset,
+  updates?: Updater,
+  connect = new Connect(),
+): Hono {
   const { auth, changes, drafts, log, notes, settings } = core;
   const api = new Hono();
   const tallyClient = () => core.tally().client;
@@ -108,6 +114,7 @@ export function createApi(core: Core, updates?: Updater, connect = new Connect()
       pendingDrafts: drafts.countPending(),
       educationMode: await education.read(names[0]),
       needsCheck: drafts.countUnknown(),
+      pinReset: auth.lastReset(),
     } satisfies StatusResponse);
   });
 
@@ -200,6 +207,15 @@ export function createApi(core: Core, updates?: Updater, connect = new Connect()
   });
   api.put("/settings/pin", async (c) => {
     await auth.changePin(await parseBody(c, PinRequestSchema));
+    return c.json(settings.get());
+  });
+  // Nothing in the request counts: Windows' answer comes from a process started here.
+  api.post("/settings/pin/reset", async (c) => {
+    await pinReset.reset();
+    return c.json(settings.get());
+  });
+  api.post("/settings/pin/reset/seen", (c) => {
+    auth.markResetSeen();
     return c.json(settings.get());
   });
 

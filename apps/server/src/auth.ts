@@ -1,7 +1,7 @@
 /** Sign-in links, web sessions, the MCP token and the approval PIN. */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-import type { PinRequest } from "@otm/shared";
+import { PinResetRecordSchema, type PinRequest, type PinResetRecord } from "@otm/shared";
 import { z } from "zod";
 
 import type { Db } from "./db/open.ts";
@@ -14,6 +14,9 @@ const PIN_TRIES = 5;
 /** The first lock. Each further round of wrong tries doubles it, up to the longest. */
 const PIN_LOCK_MS = 15 * 60 * 1000;
 const PIN_LONGEST_LOCK_MS = 24 * 60 * 60 * 1000;
+/** How often Windows may be asked to confirm a PIN reset: a wrong password counts in Windows. */
+const RESET_PROMPTS = 3;
+const RESET_WINDOW_MS = 15 * 60 * 1000;
 
 export const newToken = (): string => randomBytes(32).toString("base64url");
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
@@ -23,7 +26,7 @@ export const sameSecret = (given: string, expected: string): boolean =>
 
 export class PinError extends Error {
   constructor(
-    readonly status: 403 | 429,
+    readonly status: 403 | 409 | 429,
     message: string,
   ) {
     super(message);
@@ -37,6 +40,8 @@ const AttemptsSchema = z.object({
   /** Locks since the last correct PIN. Absent in data from before this was counted. */
   locks: z.int().nonnegative().default(0),
 });
+
+const PromptsSchema = z.array(z.number());
 
 /** "15 minutes", or from two hours on "3 hours". */
 function wait(ms: number): string {
@@ -137,6 +142,69 @@ export class Auth {
     }
     if (hash === null) this.secrets.remove("pin_hash");
     else this.secrets.set("pin_hash", hash);
+  }
+
+  /** Changes whenever the PIN does; `null` without one. */
+  pinStamp(): string | null {
+    return this.secrets.get("pin_hash");
+  }
+
+  /** Counts a request for the Windows box, and refuses when there were too many. */
+  countResetPrompt(): void {
+    const since = this.now() - RESET_WINDOW_MS;
+    const stored = this.#read("pin_reset_prompts");
+    const recent = (stored === null ? [] : PromptsSchema.parse(JSON.parse(stored))).filter(
+      (at) => at > since,
+    );
+    const first = recent[0];
+    if (first !== undefined && recent.length >= RESET_PROMPTS) {
+      const left = wait(first - since);
+      throw new PinError(429, `Windows was asked too often. Try again in ${left}.`);
+    }
+    this.#write("pin_reset_prompts", JSON.stringify([...recent, this.now()]));
+  }
+
+  /** Only after Windows has confirmed the user (`windows-confirm/`). Leaves a record. */
+  removeForgottenPin(directWriteTurnedOff: boolean): void {
+    this.db.sqlite.transaction(() => {
+      this.secrets.remove("pin_hash");
+      this.secrets.remove("pin_attempts");
+      const record: PinResetRecord = {
+        at: new Date(this.now()).toISOString(),
+        directWriteTurnedOff,
+        seen: false,
+      };
+      this.#write("pin_reset", JSON.stringify(record));
+    })();
+  }
+
+  /** The last reset, if there ever was one. */
+  lastReset(): PinResetRecord | null {
+    const stored = this.#read("pin_reset");
+    return stored === null ? null : PinResetRecordSchema.parse(JSON.parse(stored));
+  }
+
+  /** The notice was read. The record itself stays. */
+  markResetSeen(): void {
+    const record = this.lastReset();
+    if (record) this.#write("pin_reset", JSON.stringify({ ...record, seen: true }));
+  }
+
+  // Kept with the other secrets, under names that only this class uses.
+  #read(name: string): string | null {
+    const row = this.db.sqlite
+      .query<{ value: string }, [string]>("SELECT value FROM secrets WHERE name = ?")
+      .get(name);
+    return row?.value ?? null;
+  }
+
+  #write(name: string, value: string): void {
+    this.db.sqlite
+      .query(
+        "INSERT INTO secrets (name, value) VALUES (?, ?) " +
+          "ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+      )
+      .run(name, value);
   }
 
   #attempts(): z.infer<typeof AttemptsSchema> {

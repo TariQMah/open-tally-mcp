@@ -180,7 +180,9 @@ async function start(
     // Later, so that the reply leaves first.
     setTimeout(() => void stop(), 200);
   };
+  const closing = new AbortController();
   const app = createApp({
+    closing: closing.signal,
     core,
     updates,
     webFiles,
@@ -242,6 +244,7 @@ async function start(
     stopping = true;
     note("Stopping.");
     icon?.stop();
+    closing.abort();
     // Nothing new is sent to Tally, and what is being sent finishes (Tally requests have their
     // own time limits). Should Windows end the program first, the post is looked up at next start.
     core.changes.hold(CLOSING);
