@@ -133,7 +133,7 @@ export class TrayController {
     trace?.(`chosen: ${choice ?? "nothing"}`);
     if (server.gone()) this.close();
     else if (choice === "open") this.#open("home");
-    else if (choice === "waiting") this.#open("approvals");
+    else if (choice === "waiting" || choice === "unfinished") this.#open("approvals");
     else if (choice === "updates") this.#open("updates");
     else if (choice === "quit") void this.#quit();
   }

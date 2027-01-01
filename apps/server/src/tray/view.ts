@@ -49,14 +49,18 @@ export function viewOf({ waiting, unfinished, tally }: TrayStatus): View {
 export const clickPage = ({ waiting, unfinished }: TrayStatus): Page =>
   waiting > 0 || unfinished > 0 ? "approvals" : "home";
 
-export type Choice = "open" | "waiting" | "updates" | "quit";
+export type Choice = "open" | "waiting" | "unfinished" | "updates" | "quit";
 
 export type MenuItem = { id: Choice; label: string; bold?: boolean } | "separator";
 
-export function menuOf({ waiting }: TrayStatus): MenuItem[] {
+export function menuOf({ waiting, unfinished }: TrayStatus): MenuItem[] {
+  // The same words as on the web page.
+  const notFinished =
+    unfinished === 1 ? "1 entry was not finished" : `${unfinished} entries were not finished`;
   return [
     { id: "open", label: "Open", bold: true },
     ...(waiting > 0 ? [{ id: "waiting", label: `Entries waiting (${waiting})` } as const] : []),
+    ...(unfinished > 0 ? [{ id: "unfinished", label: notFinished } as const] : []),
     { id: "updates", label: "Check for updates" },
     "separator",
     { id: "quit", label: "Quit" },

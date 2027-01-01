@@ -15,6 +15,7 @@ import { Auth } from "./auth.ts";
 import { PROOF_PATH, proofOf } from "./connection.ts";
 import { harness, PORT, voucher, type Harness } from "./testing.ts";
 import { SecretStore } from "./store/secrets.ts";
+import type { Updater } from "./update/updater.ts";
 import { embeddedWebFiles } from "./web.ts";
 
 let h: Harness;
@@ -241,6 +242,31 @@ test("the listener proves it is the app, without giving anything away", async ()
   for (const headers of foreign) {
     expect((await call(`${PROOF_PATH}?nonce=${nonce}`, { headers })).status).toBe(403);
   }
+});
+
+test('"Check for updates" on the icon\'s menu opens the page and starts the check', async () => {
+  const asked: boolean[] = [];
+  const updates = { check: async (own: boolean) => void asked.push(own) };
+  const withUpdates = createApp({
+    core: h.core,
+    webFiles: new Map(),
+    port: () => PORT,
+    control: {
+      token: "control-token",
+      openPage: (page) => void opened.push(page),
+      trayStatus: () => ({ waiting: 0, unfinished: 0, tally: "unknown" }),
+      quit: () => {},
+    },
+    updates: updates as unknown as Updater,
+  });
+  for (const page of ["home", "updates"]) {
+    await withUpdates.request(`/control/open?page=${page}`, {
+      method: "POST",
+      headers: { host: HOST, authorization: "Bearer control-token" },
+    });
+  }
+  expect(opened).toEqual(["home", "updates"]);
+  expect(asked).toEqual([true]);
 });
 
 test("a large or broken body is refused", async () => {

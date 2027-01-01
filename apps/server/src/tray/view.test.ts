@@ -52,6 +52,15 @@ test("menu", () => {
     "-",
     "Quit",
   ]);
+  // Only unfinished entries still show the red dot, so the menu has to name them.
+  expect(labels(status({ unfinished: 1 }))).toEqual([
+    "Open",
+    "1 entry was not finished",
+    "Check for updates",
+    "-",
+    "Quit",
+  ]);
+  expect(labels(status({ waiting: 1, unfinished: 3 }))).toContain("3 entries were not finished");
   expect(menuOf(status())[0]).toMatchObject({ id: "open", bold: true });
 });
 

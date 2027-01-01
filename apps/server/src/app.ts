@@ -63,6 +63,8 @@ export function createApp(options: AppOptions): Hono {
     const page = PageSchema.safeParse(c.req.query("page") ?? "home");
     if (!page.success) return c.json({ error: { message: "There is no such page." } }, 400);
     control.openPage(page.data);
+    // "Check for updates" on the icon's menu: the page shows how the check goes.
+    if (page.data === "updates") void options.updates?.check(true);
     return c.json({ ok: true });
   });
   app.get("/control/tray", (c) => c.json(control.trayStatus()));

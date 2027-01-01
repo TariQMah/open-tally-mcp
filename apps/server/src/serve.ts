@@ -148,7 +148,7 @@ async function start(
       await core.changes.idle();
       return release;
     },
-    // Later, so that the reply to "Update now" leaves first.
+    // Later, so that the reply to "Install and restart" leaves first.
     stop: () => setTimeout(() => void stop(), 500),
     startAtLogin: (on) => (install ? setStartAtLogin(on, install.exe) : Promise.resolve(false)),
     note,

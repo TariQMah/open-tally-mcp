@@ -92,7 +92,7 @@ export class Updater {
       this.#fail(
         state.installing,
         `Version ${state.installing} could not be installed. This version still works. ` +
-          "Choose Update now to try again.",
+          "Choose Install and restart to try again.",
       );
     }
     engine.tidy();
@@ -157,7 +157,10 @@ export class Updater {
       }
       this.#newVersion = found;
       if (!asked && readState(dataDir).failed === found) {
-        this.#fail(found, `Version ${found} could not be installed. Choose Update now to retry.`);
+        this.#fail(
+          found,
+          `Version ${found} could not be installed. Choose Install and restart to retry.`,
+        );
         return;
       }
       if (!asked && !readPreferences(dataDir).autoUpdate) {
@@ -199,7 +202,7 @@ export class Updater {
     await this.#install();
   }
 
-  /** "Update now": the user's own request, so an open form does not hold it back. */
+  /** "Install and restart": the user's own request, so an open form does not hold it back. */
   async updateNow(): Promise<void> {
     if (!this.#options.engine) throw new UpdateBlocked("This copy does not update itself.");
     // Waits for a check already running, which may not be downloading.
