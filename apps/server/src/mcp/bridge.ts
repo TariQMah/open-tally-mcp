@@ -8,16 +8,24 @@ import { dirname, join } from "node:path";
 import { PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { readConnection, wasQuit } from "../connection.ts";
+import {
+  proveListener,
+  readConnection,
+  wasQuit,
+  type Connection,
+  type Listener,
+} from "../connection.ts";
 
 /** The argument that starts the background process without opening a browser. */
 export const BACKGROUND_FLAG = "--background";
+
+type Found = Pick<Connection, "port" | "mcpToken" | "proofKey">;
 
 export interface BridgeOptions {
   input?: ReadableStream<Uint8Array>;
   write?: (line: string) => void;
   /** Where the running app is, or `null` when it has not written that yet. */
-  connection?: () => { port: number; mcpToken: string } | null;
+  connection?: () => Found | null;
   /** The user chose "Quit" and the app has not been started since. */
   quit?: () => boolean;
   /** Starts the background process. Must not write to this process's stdout. */
@@ -97,6 +105,14 @@ function neverSent(error: unknown): boolean {
 
 class BridgeError extends Error {}
 
+const NOT_RUNNING =
+  "Open Tally MCP is not running and could not be started. Start it from the Windows Start " +
+  "menu, then try again.";
+const NOT_OURS =
+  "Nothing was sent: the program answering for Open Tally MCP on this computer could not show " +
+  "that it is Open Tally MCP. If it was just updated, quit it and start it again. Otherwise " +
+  "another program may be using its place: ask whoever looks after this computer.";
+
 /**
  * After the user has quit the app, only a request that asks it for something starts it again.
  * Notifications, pings and the open channel for the app's own news come by themselves.
@@ -127,35 +143,34 @@ export async function runBridge(options: BridgeOptions = {}): Promise<void> {
   const fail = (id: Id | null, message: string, code = -32603): void =>
     send({ jsonrpc: "2.0", id, error: { code, message } });
 
-  async function healthy(): Promise<boolean> {
-    const found = connection();
-    if (!found) return false;
-    try {
-      const response = await fetch(`http://127.0.0.1:${found.port}/api/health`, {
-        signal: AbortSignal.timeout(2000),
-        keepalive: false,
-      });
-      await response.body?.cancel();
-      return response.ok;
-    } catch {
-      return false;
+  /** Where the app is, once the listener there has shown that it is the app. */
+  async function locate(): Promise<Found | Exclude<Listener, "ours">> {
+    let found = connection();
+    while (found) {
+      const listener = await proveListener(found);
+      if (listener === "ours") return found;
+      // The app may have restarted since the file was read.
+      const again = listener === "stranger" ? connection() : null;
+      if (!again || again.proofKey === found.proofKey) return listener;
+      found = again;
     }
+    return "nobody";
   }
+
+  const healthy = async (): Promise<boolean> => typeof (await locate()) !== "string";
 
   /** Starts the app once, however many requests are waiting for it. */
   function ensureRunning(): Promise<void> {
     starting ??= (async () => {
-      if (await healthy()) return;
-      start();
+      let at = await locate();
       const deadline = Date.now() + startTimeoutMs;
-      while (Date.now() < deadline) {
+      if (at === "nobody") start();
+      while (at === "nobody" && Date.now() < deadline) {
         await Bun.sleep(100);
-        if (await healthy()) return;
+        at = await locate();
       }
-      throw new BridgeError(
-        "Open Tally MCP is not running and could not be started. Start it from the Windows Start " +
-          "menu, then try again.",
-      );
+      if (at === "stranger") throw new BridgeError(NOT_OURS);
+      if (at === "nobody") throw new BridgeError(NOT_RUNNING);
     })().finally(() => {
       starting = undefined;
     });
@@ -168,11 +183,13 @@ export async function runBridge(options: BridgeOptions = {}): Promise<void> {
     ];
     let restarted = false;
     let renewed = false;
+    let waits = 0;
     for (;;) {
-      const found = connection();
-      if (!found) {
+      // Asked before every request: the program listening can change between two of them.
+      const found = await locate();
+      if (typeof found === "string") {
+        if (++waits > 2) throw new BridgeError(NOT_RUNNING);
         await ensureRunning();
-        if (!connection()) throw new BridgeError("Open Tally MCP did not say where it is.");
         continue;
       }
       const headers = new Headers({

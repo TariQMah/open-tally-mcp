@@ -11,6 +11,7 @@ import {
 import { Hono } from "hono";
 
 import { createApp } from "./app.ts";
+import { PROOF_PATH, proofOf } from "./connection.ts";
 import { harness, PORT, voucher, type Harness } from "./testing.ts";
 import { embeddedWebFiles } from "./web.ts";
 
@@ -33,6 +34,7 @@ beforeEach(() => {
     mcp,
     control: {
       token: "control-token",
+      proofKey: "proof-key",
       openPage: (page) => void opened.push(page),
       trayStatus: () => ({
         waiting: h.core.drafts.countPending(),
@@ -211,6 +213,24 @@ test("the icon reads the status, opens a page and quits", async () => {
   expect((await app.request("/control/quit", { headers })).status).toBe(404);
   expect((await app.request("/control/quit", { method: "POST", headers })).status).toBe(200);
   expect(quits).toBe(1);
+});
+
+test("the listener proves it is the app, without giving anything away", async () => {
+  const nonce = "n".repeat(43);
+  const answer = await call(`${PROOF_PATH}?nonce=${nonce}`);
+  expect(answer.headers.get("cache-control")).toBe("no-store");
+  expect(await answer.json()).toEqual({ proof: proofOf("proof-key", PORT, nonce) });
+  // It answers only a well-formed question, and only this app's own pages and programs.
+  for (const bad of ["", "short", `${nonce}x`, "%0A".repeat(43)]) {
+    expect((await call(`${PROOF_PATH}?nonce=${bad}`)).status).toBe(404);
+  }
+  const foreign: Record<string, string>[] = [
+    { host: "evil.test" },
+    { origin: "https://evil.test" },
+  ];
+  for (const headers of foreign) {
+    expect((await call(`${PROOF_PATH}?nonce=${nonce}`, { headers })).status).toBe(403);
+  }
 });
 
 test("a large or broken body is refused", async () => {

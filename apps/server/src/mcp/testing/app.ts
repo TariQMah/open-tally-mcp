@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { Hono } from "hono";
 
-import { writeConnection } from "../../connection.ts";
+import { PROOF_PATH, proofOf, writeConnection } from "../../connection.ts";
 import { dataDir } from "../../paths.ts";
 import { createMcpRoutes } from "../index.ts";
 import { addEntries, testContext, TODAY, TOKEN } from "./context.ts";
@@ -16,7 +16,10 @@ const token = `${TOKEN}-${process.pid}`;
 test.ctx.verifyMcpToken = (given) => given === token;
 
 const app = new Hono();
-app.get("/api/health", (c) => c.json({ ok: true, version: "test" }));
+const proofKey = `${token}-proof`;
+app.get(PROOF_PATH, (c) =>
+  c.json({ proof: proofOf(proofKey, server.port ?? 0, c.req.query("nonce") ?? "") }),
+);
 app.route("/mcp", createMcpRoutes(test.ctx, { today: () => TODAY }));
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, idleTimeout: 0 });
 
@@ -26,5 +29,6 @@ writeConnection({
   version: "test",
   mcpToken: token,
   controlToken: token,
+  proofKey,
 });
 appendFileSync(join(dataDir(), "starts.txt"), `${process.pid}\n`);

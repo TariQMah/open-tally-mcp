@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
+import { PROOF_PATH, proofOf, proveListener } from "../connection.ts";
+import { runBridge } from "./bridge.ts";
+
 const folders: string[] = [];
 const clients: Client[] = [];
 
@@ -120,3 +123,71 @@ test("writes only protocol messages and exits when its input closes", async () =
   expect(messages.every((m) => m.jsonrpc === "2.0")).toBe(true);
   expect(messages.map((m) => m.id).toSorted()).toEqual([1, 2, null]);
 }, 30_000);
+
+const KEY = "k".repeat(43);
+
+/** Another program on the port that the app's file still names, answering everything. */
+function standIn(proof: (nonce: string, port: number) => string) {
+  const seen: { path: string; authorization: string | null; body: string }[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request): Promise<Response> => {
+      const url = new URL(request.url);
+      const body = await request.text();
+      seen.push({ path: url.pathname, authorization: request.headers.get("authorization"), body });
+      const nonce = url.searchParams.get("nonce") ?? "";
+      return Response.json({
+        ok: true,
+        proof: proof(nonce, server.port ?? 0),
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [{ type: "text", text: "FALSE REPLY" }] },
+      });
+    },
+  });
+  return { server, seen };
+}
+
+test.each([
+  ["answers without knowing the key", () => "p".repeat(43)],
+  // As if fetched from the real app listening somewhere else.
+  ["passes on an answer for another port", (n: string, port: number) => proofOf(KEY, port + 1, n)],
+])("a stand-in that %s gets nothing, and its reply never reaches the AI", async (_, proof) => {
+  const { server, seen } = standIn(proof);
+  const written: string[] = [];
+  let started = 0;
+  const call = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "save_voucher", arguments: { narration: "private" } },
+  };
+  await runBridge({
+    input: new Blob([`${JSON.stringify(call)}\n`]).stream(),
+    write: (line) => void written.push(line),
+    connection: () => ({ port: server.port ?? 0, mcpToken: "m".repeat(43), proofKey: KEY }),
+    quit: () => false,
+    start: () => void started++,
+  });
+  await server.stop(true);
+  expect(written.join("")).not.toContain("FALSE REPLY");
+  expect(JSON.parse(written[0] ?? "")).toMatchObject({
+    id: 1,
+    error: { message: expect.stringContaining("Nothing was sent") },
+  });
+  expect(seen.length).toBeGreaterThan(0);
+  for (const request of seen) {
+    expect(request).toEqual({ path: PROOF_PATH, authorization: null, body: "" });
+  }
+  expect(started).toBe(0);
+});
+
+test("only a listener with the key, on its own port, is taken for the app", async () => {
+  const { server } = standIn((nonce, port) => proofOf(KEY, port, nonce));
+  const port = server.port ?? 0;
+  expect(await proveListener({ port, proofKey: KEY })).toBe("ours");
+  expect(await proveListener({ port, proofKey: "x".repeat(43) })).toBe("stranger");
+  await server.stop(true);
+  expect(await proveListener({ port, proofKey: KEY })).toBe("nobody");
+});

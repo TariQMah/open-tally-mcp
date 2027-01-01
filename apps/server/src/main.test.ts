@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { parseArgs } from "./args.ts";
-import { readConnection, wasQuit } from "./connection.ts";
+import { proofOf, readConnection, wasQuit, writeConnection } from "./connection.ts";
 
 let dir: string;
 let port: number;
@@ -93,6 +93,39 @@ test("a port used by another program gives a clear message", async () => {
   const child = launch("--background");
   expect(await child.exited).toBe(1);
   expect(await new Response(child.stderr).text()).toContain("Another program is using port");
+  await other.stop(true);
+}, 30_000);
+
+test("a second start sends nothing to a program that took over the port", async () => {
+  const seen: string[] = [];
+  // It passes the question on to somewhere that knows the key but listens on another port.
+  const other = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    fetch: async (request) => {
+      const url = new URL(request.url);
+      seen.push(`${url.pathname} ${request.headers.get("authorization")} ${await request.text()}`);
+      const nonce = url.searchParams.get("nonce") ?? "";
+      return Response.json({ ok: true, proof: proofOf("k".repeat(43), port + 1, nonce) });
+    },
+  });
+  // Left behind by an app that ended suddenly.
+  writeConnection(
+    {
+      port,
+      pid: 999_999,
+      version: "1",
+      mcpToken: "m".repeat(43),
+      controlToken: "c".repeat(43),
+      proofKey: "k".repeat(43),
+    },
+    dir,
+  );
+  const child = launch();
+  expect(await child.exited).toBe(1);
+  expect(await new Response(child.stderr).text()).toContain("Another program is using port");
+  expect(seen.length).toBeGreaterThan(0);
+  expect(new Set(seen)).toEqual(new Set(["/api/prove null "]));
   await other.stop(true);
 }, 30_000);
 

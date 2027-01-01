@@ -1,12 +1,19 @@
 /**
  * How another process of this app (the `mcp` bridge) finds the running background process. The file
  * lives in the user's own data folder and is rewritten at every start.
+ *
+ * The file can be left behind when the app ends suddenly, and another program could then be
+ * listening on the port. So the listener first has to show that it knows `proofKey`, and only then
+ * is anything sent to it or believed. AI apps may still run the copy of the bridge from before an
+ * update, so the question and the answer must stay as they are; a change needs a new label.
  */
+import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { z } from "zod";
 
+import { sameSecret } from "./auth.ts";
 import { dataDir } from "./paths.ts";
 
 const ConnectionSchema = z.object({
@@ -17,8 +24,51 @@ const ConnectionSchema = z.object({
   mcpToken: z.string().min(32),
   /** Lets a second start ask the running copy for a sign-in link. Not a web page session. */
   controlToken: z.string().min(32),
+  /** Checks that the listener is this app. Never sent anywhere. */
+  proofKey: z.string().min(32),
 });
 export type Connection = z.infer<typeof ConnectionSchema>;
+
+export const PROOF_PATH = "/api/prove";
+const PROOF_LABEL = "open-tally-mcp listener proof v1";
+/** 32 bytes in base64url: both the nonce and the answer. */
+export const NonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const ProofSchema = z.object({ proof: NonceSchema });
+
+/** The port is the one listened on, so that an answer fetched from elsewhere does not fit. */
+export const proofOf = (key: string, port: number, nonce: string): string =>
+  createHmac("sha256", key).update(`${PROOF_LABEL}\n${port}\n${nonce}`).digest("base64url");
+
+/** `nobody` also covers an app that is still starting. */
+export type Listener = "ours" | "stranger" | "nobody";
+
+export async function proveListener(
+  { port, proofKey }: Pick<Connection, "port" | "proofKey">,
+  timeoutMs = 2000,
+): Promise<Listener> {
+  const nonce = randomBytes(32).toString("base64url");
+  let status: number;
+  let body: string;
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}${PROOF_PATH}?nonce=${nonce}`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      keepalive: false,
+      redirect: "manual",
+    });
+    status = response.status;
+    body = await response.text();
+  } catch {
+    return "nobody";
+  }
+  if (status === 503) return "nobody";
+  try {
+    const { proof } = ProofSchema.parse(JSON.parse(body));
+    if (status === 200 && sameSecret(proof, proofOf(proofKey, port, nonce))) return "ours";
+  } catch {
+    // Not an answer of ours.
+  }
+  return "stranger";
+}
 
 const file = (dir: string): string => join(dir, "running.json");
 

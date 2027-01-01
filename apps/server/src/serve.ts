@@ -11,6 +11,7 @@ import type { AppContext } from "./changes/types.ts";
 import {
   clearQuit,
   markQuit,
+  proveListener,
   readConnection,
   removeConnection,
   writeConnection,
@@ -125,6 +126,7 @@ async function start(
     else openBrowser(url);
   };
   const controlToken = newToken();
+  const proofKey = newToken();
   // In the EXE the built web page is embedded (see scripts/build-exe.ts).
   const webFiles = Bun.isStandaloneExecutable
     ? embeddedWebFiles(Bun.embeddedFiles)
@@ -183,7 +185,7 @@ async function start(
     updates,
     webFiles,
     port: () => wanted,
-    control: { token: controlToken, openPage, trayStatus, quit },
+    control: { token: controlToken, proofKey, openPage, trayStatus, quit },
     note,
     ...(devOrigin ? { devOrigin } : {}),
     ...(mcpRoutes ? { mcp: mcpRoutes(core.context) } : {}),
@@ -197,6 +199,7 @@ async function start(
       version: VERSION,
       mcpToken: core.auth.mcpToken,
       controlToken,
+      proofKey,
     },
     dir,
   );
@@ -283,19 +286,18 @@ async function handOver(dir: string, wanted: number, background: boolean): Promi
   const deadline = Date.now() + OTHER_COPY_WAIT_MS;
   while (Date.now() < deadline) {
     const running = readConnection(dir);
-    if (running?.port === wanted) {
+    // The token goes only to a listener that has shown it is the app.
+    if (running?.port === wanted && (await proveListener(running)) === "ours") {
+      if (background) return;
       try {
-        const response = await fetch(
-          `http://127.0.0.1:${wanted}${background ? "/api/health" : "/control/open"}`,
-          {
-            method: background ? "GET" : "POST",
-            headers: { Authorization: `Bearer ${running.controlToken}` },
-            signal: AbortSignal.timeout(2000),
-          },
-        );
+        const response = await fetch(`http://127.0.0.1:${wanted}/control/open`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${running.controlToken}` },
+          signal: AbortSignal.timeout(2000),
+        });
         if (response.ok) return;
       } catch {
-        // Still starting, or not ours.
+        // It is stopping.
       }
     }
     await Bun.sleep(200);

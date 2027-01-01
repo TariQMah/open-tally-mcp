@@ -5,7 +5,7 @@
  */
 import { tmpdir } from "node:os";
 
-import { readConnection, type Connection } from "../connection.ts";
+import { proveListener, readConnection, type Connection } from "../connection.ts";
 import { logFile } from "../logfile.ts";
 import { dataDir } from "../paths.ts";
 import { BUILD } from "../update/build.ts";
@@ -31,6 +31,8 @@ export function trayServer(
   alive: (pid: number) => boolean = processAlive,
 ): Server {
   async function ask(path: string, method: "GET" | "POST"): Promise<Response> {
+    // The token goes only to a listener that has shown it is the app.
+    if ((await proveListener(first)) !== "ours") throw new Error("Not the app.");
     const response = await fetch(`http://127.0.0.1:${first.port}${path}`, {
       method,
       headers: { Authorization: `Bearer ${first.controlToken}` },
@@ -73,7 +75,8 @@ export async function runTray(): Promise<void> {
   const { promise: closed, resolve } = Promise.withResolvers<void>();
   const failed = (failure: unknown): void =>
     note(`The icon near the clock failed (${failure instanceof Error ? failure.name : "error"}).`);
-  let controller: TrayController | undefined;
+  // The shell's events need the controller, and the controller needs the shell.
+  let controller: TrayController | undefined = undefined;
   const shell = await windowsShell(BUILD.appId, (event) => controller?.handle(event), failed);
   controller = new TrayController({
     shell,

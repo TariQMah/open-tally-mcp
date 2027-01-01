@@ -2,6 +2,7 @@ import { Hono } from "hono";
 
 import { sameSecret } from "./auth.ts";
 import type { Connect } from "./connect/service.ts";
+import { NonceSchema, PROOF_PATH, proofOf } from "./connection.ts";
 import type { Core } from "./core.ts";
 import { createApi } from "./http/api.ts";
 import { errorResponse } from "./http/errors.ts";
@@ -18,6 +19,8 @@ export interface AppOptions extends Allowed {
   /** For a second start of the program and for the icon near the clock. */
   control: {
     token: string;
+    /** Answers the question of whether this listener is the app. */
+    proofKey?: string;
     openPage(page: Page): void;
     /** What the icon shows. */
     trayStatus(): TrayStatus;
@@ -39,6 +42,16 @@ export function createApp(options: AppOptions): Hono {
   const app = new Hono();
   app.onError((failure, c) => errorResponse(failure, c, note));
   app.use("*", safeHeaders, sameSiteOnly(options), limitBody);
+
+  // Asked before any token is sent, so it needs none. It answers nothing but this.
+  const { proofKey } = control;
+  if (proofKey !== undefined) {
+    app.get(PROOF_PATH, (c) => {
+      const nonce = NonceSchema.safeParse(c.req.query("nonce"));
+      if (!nonce.success) return c.json({ error: { message: "Not found." } }, 404);
+      return c.json({ proof: proofOf(proofKey, options.port(), nonce.data) });
+    });
+  }
 
   app.use("/control/*", async (c, next) => {
     if (!sameSecret(bearer(c.req.header("authorization")), control.token)) {
