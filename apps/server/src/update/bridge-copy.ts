@@ -35,7 +35,9 @@ export function refreshBridge(data: string, installed: string, version: string =
   const target = bridgeExe(data);
   mkdirSync(dir, { recursive: true });
   writeFileSync(launchFile(data), JSON.stringify({ exe: installed }));
-  const stamp = JSON.stringify({ version, size: statSync(installed).size });
+  // The time too: another build of the same version can have the very same size.
+  const { size, mtimeMs } = statSync(installed);
+  const stamp = JSON.stringify({ version, size, mtimeMs });
   const stampFile = join(dir, "version.json");
   let same = false;
   try {
