@@ -430,6 +430,7 @@ describe("lines with GST rate details", () => {
     expect(done.tallyResult).toMatchObject({ ok: false });
     expect(done.tallyResult?.message).toContain("Check it in Tally");
     expect(logged()[0]?.message).toContain("Check it in Tally");
+    expect(logged()[0]).toMatchObject({ outcome: "posted", savedDifferently: true });
   });
 });
 

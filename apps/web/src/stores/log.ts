@@ -1,5 +1,4 @@
 import {
-  DraftListResponseSchema,
   type LogDeleteRequest,
   LogDeleteResponseSchema,
   type LogEntry,
@@ -12,8 +11,6 @@ import { computed, reactive, ref } from "vue";
 import { messageOf, query, request } from "../api/client.ts";
 
 const PAGE = 200;
-/** How many pages of saved entries are searched for the "saved differently" mark. */
-const DRAFT_PAGES = 5;
 
 export interface LogFilters {
   company: string;
@@ -61,35 +58,6 @@ export const useLogStore = defineStore("log", () => {
     search: "",
   });
 
-  /** By draft: whether Tally saved it differently from what was asked. */
-  const differs = ref<Record<string, boolean>>({});
-
-  /** The log record does not say so itself; the entry it came from does. */
-  async function markDifferent(): Promise<void> {
-    const wanted = new Set(
-      (entries.value ?? []).flatMap((entry) =>
-        entry.outcome === "posted" && entry.draftId && differs.value[entry.draftId] === undefined
-          ? [entry.draftId]
-          : [],
-      ),
-    );
-    try {
-      for (let page = 0; wanted.size && page < DRAFT_PAGES; page++) {
-        const path = `/api/drafts${query({ status: "posted", limit: PAGE, offset: page * PAGE })}`;
-        const { drafts } = await request("GET", path, DraftListResponseSchema);
-        for (const draft of drafts) {
-          if (wanted.delete(draft.id)) differs.value[draft.id] = draft.tallyResult?.ok === false;
-        }
-        if (drafts.length < PAGE) break;
-      }
-    } catch {
-      // Only a mark is missing; the record's own message still says what happened.
-    }
-  }
-
-  const savedDifferently = (entry: LogEntry): boolean =>
-    entry.outcome === "posted" && !!entry.draftId && differs.value[entry.draftId] === true;
-
   async function load(more = false): Promise<void> {
     loading.value = true;
     const offset = more ? (entries.value?.length ?? 0) : 0;
@@ -107,7 +75,6 @@ export const useLogStore = defineStore("log", () => {
     } finally {
       loading.value = false;
     }
-    await markDifferent();
   }
 
   const visible = computed(() =>
@@ -142,7 +109,6 @@ export const useLogStore = defineStore("log", () => {
   return {
     removeError,
     removeNote,
-    savedDifferently,
     entries,
     total,
     error,

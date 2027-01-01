@@ -2,6 +2,7 @@ import {
   checkBalance,
   type Draft,
   formatMoney,
+  type LogEntry,
   type Mode,
   type Operation,
   type VoucherType,
@@ -116,3 +117,13 @@ export function statusLabel(draft: Draft): string {
 /** The colour of the status: a warning where the status alone would look like success. */
 export const statusTone = (draft: Draft): string =>
   savedDifferently(draft) ? "unknown" : draft.status;
+
+export const LOG_OUTCOME_LABELS: Record<LogEntry["outcome"], string> = {
+  posted: "Saved in Tally",
+  failed: "Not saved",
+  unknown: "Not confirmed",
+};
+export const logOutcomeLabel = (entry: LogEntry): string =>
+  entry.savedDifferently ? "Saved, check in Tally" : LOG_OUTCOME_LABELS[entry.outcome];
+export const logOutcomeTone = (entry: LogEntry): string =>
+  entry.savedDifferently ? "unknown" : entry.outcome;

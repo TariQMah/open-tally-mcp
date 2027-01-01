@@ -1,6 +1,7 @@
 /** The change log: one entry per change, updated if an unknown outcome is settled later. */
 import {
   LogEntrySchema,
+  TallyResultSchema,
   type LogDeleteRequest,
   type LogEntry,
   type LogListQuery,
@@ -9,13 +10,22 @@ import {
 import { and, count, desc, eq, gte, inArray, lt } from "drizzle-orm";
 
 import type { Db } from "../db/open.ts";
-import { log } from "../db/schema.ts";
+import { drafts, log } from "../db/schema.ts";
 import type { DraftStore, StoredDraft } from "./drafts.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
 const json = (value: unknown): string | null => (value === null ? null : JSON.stringify(value));
 const parsed = (value: string | null): unknown => (value === null ? null : JSON.parse(value));
+
+/**
+ * A posted entry whose draft holds a result that is not `ok` was saved differently. Read from the
+ * draft, so entries logged by earlier versions are marked too.
+ */
+function differs(outcome: string, result: string | null): boolean {
+  if (outcome !== "posted" || result === null) return false;
+  return TallyResultSchema.safeParse(parsed(result)).data?.ok === false;
+}
 
 /** The moment a day starts on this PC, `later` days after `date`, as stored in the log. */
 function dayStart(date: string, later: number): string {
@@ -65,16 +75,22 @@ export class LogStore {
     );
     const total = this.db.orm.select({ n: count() }).from(log).where(where).get();
     const rows = this.db.orm
-      .select()
+      .select({ entry: log, result: drafts.tallyResult })
       .from(log)
+      .leftJoin(drafts, eq(drafts.id, log.draftId))
       .where(where)
       .orderBy(desc(log.at))
       .limit(query.limit)
       .offset(query.offset)
       .all();
     return {
-      entries: rows.map((r) =>
-        LogEntrySchema.parse({ ...r, before: parsed(r.before), after: parsed(r.after) }),
+      entries: rows.map(({ entry, result }) =>
+        LogEntrySchema.parse({
+          ...entry,
+          savedDifferently: differs(entry.outcome, result),
+          before: parsed(entry.before),
+          after: parsed(entry.after),
+        }),
       ),
       total: total?.n ?? 0,
     };

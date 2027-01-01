@@ -189,6 +189,7 @@ export function demoLog(): LogEntry[] {
     mode: "approval",
     approvedBy: "Web page",
     outcome: "posted",
+    savedDifferently: false,
     draftId: null,
   };
   return [

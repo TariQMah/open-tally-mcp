@@ -16,7 +16,15 @@ import { useLayer } from "../composables/useLayer.ts";
 import { useGuardedSave } from "../composables/useGuardedSave.ts";
 import type { Actions } from "../lib/commands.ts";
 import { isIsoDate } from "../lib/dates.ts";
-import { formatDate, formatDateTime, MODE_LABELS, OPERATION_LABELS } from "../lib/format.ts";
+import {
+  formatDate,
+  formatDateTime,
+  LOG_OUTCOME_LABELS,
+  logOutcomeLabel,
+  logOutcomeTone,
+  MODE_LABELS,
+  OPERATION_LABELS,
+} from "../lib/format.ts";
 import { useCompaniesStore } from "../stores/companies.ts";
 import { useLogStore } from "../stores/log.ts";
 import { useSettingsStore } from "../stores/settings.ts";
@@ -46,12 +54,10 @@ const operations = [
   any,
   ...Object.entries(OPERATION_LABELS).map(([value, label]) => ({ value, label })),
 ];
-const OUTCOMES: Record<LogEntry["outcome"], string> = {
-  posted: "Saved in Tally",
-  failed: "Not saved",
-  unknown: "Not confirmed",
-};
-const outcomes = [any, ...Object.entries(OUTCOMES).map(([value, label]) => ({ value, label }))];
+const outcomes = [
+  any,
+  ...Object.entries(LOG_OUTCOME_LABELS).map(([value, label]) => ({ value, label })),
+];
 
 const opened = ref<Record<string, boolean>>({});
 const before = ref("");
@@ -93,11 +99,6 @@ async function confirm(): Promise<void> {
 }
 const guard = useGuardedSave(() => undefined);
 const keep = (days: LogRetention) => void guard.apply({ logRetentionDays: days });
-
-const outcomeText = (entry: LogEntry): string =>
-  store.savedDifferently(entry) ? "Saved, check in Tally" : OUTCOMES[entry.outcome];
-const outcomeTone = (entry: LogEntry): string =>
-  store.savedDifferently(entry) ? "unknown" : entry.outcome;
 
 function title(entry: LogEntry): string {
   const side = entry.after ?? entry.before;
@@ -200,7 +201,7 @@ useLayer({ actions: logActions });
         tabindex="0"
         class="card entry-card"
         :class="`entry-card--${entry.operation}`"
-        :aria-label="`${title(entry)} ${outcomeText(entry)} ${formatDateTime(entry.at)}`"
+        :aria-label="`${title(entry)} ${logOutcomeLabel(entry)} ${formatDateTime(entry.at)}`"
       >
         <header class="card__head">
           <q-checkbox
@@ -212,8 +213,8 @@ useLayer({ actions: logActions });
           <div class="card__summary">
             <h2 class="card__title">
               <span class="chip" :class="`chip--${entry.operation}`">{{ title(entry) }}</span>
-              <span class="chip" :class="`chip--${outcomeTone(entry)}`">
-                {{ outcomeText(entry) }}
+              <span class="chip" :class="`chip--${logOutcomeTone(entry)}`">
+                {{ logOutcomeLabel(entry) }}
               </span>
               <span class="meta">{{ formatDateTime(entry.at) }}</span>
             </h2>

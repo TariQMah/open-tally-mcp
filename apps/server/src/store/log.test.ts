@@ -57,3 +57,23 @@ test("deleting by hand removes the chosen entries and their drafts", async () =>
   expect(h.core.log.delete({ all: true })).toBe(1);
   expect(h.core.changes.getDraft(second)).toBeNull();
 });
+
+test("marks a posted entry that Tally saved differently, also one logged earlier", async () => {
+  const id = await submit("posted");
+  await h.core.changes.approve(id, 1);
+  const entry = () => h.core.log.list(all).entries[0];
+  expect(entry()).toMatchObject({ outcome: "posted", savedDifferently: false });
+
+  // The rows as an earlier version left them: only the draft says so.
+  const result = JSON.stringify({ ok: false, message: "Check it in Tally." });
+  h.core.db.sqlite.query("UPDATE drafts SET tally_result = ? WHERE id = ?").run(result, id);
+  expect(entry()?.savedDifferently).toBe(true);
+
+  // A result that is not `ok` on anything but a posted entry means something else.
+  h.core.db.sqlite.query("UPDATE log SET outcome = 'unknown'").run();
+  expect(entry()?.savedDifferently).toBe(false);
+
+  h.core.db.sqlite.query("UPDATE log SET outcome = 'posted'").run();
+  h.core.db.sqlite.query("DELETE FROM drafts WHERE id = ?").run(id);
+  expect(entry()).toMatchObject({ draftId: id, savedDifferently: false });
+});

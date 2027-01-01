@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { logOutcomeLabel, logOutcomeTone } from "../src/lib/format.ts";
 import { useCompaniesStore } from "../src/stores/companies.ts";
 import { useLogStore } from "../src/stores/log.ts";
 import { useSessionStore } from "../src/stores/session.ts";
@@ -84,23 +85,17 @@ describe("notes, settings and log", () => {
     expect(store.visible.map((entry) => entry.id)).toEqual(["l2"]);
   });
 
-  test("marks an entry Tally saved differently", async () => {
+  test("shows the app's mark on an entry Tally saved differently", async () => {
     const api = freshApp();
-    const draft = api.state.drafts[0]!;
-    api.state.drafts[0] = {
-      ...draft,
-      status: "posted",
-      tallyResult: { ok: false, message: "Tally gave it another date." },
-    };
-    api.state.log[0]!.draftId = draft.id;
-    api.state.log[1]!.draftId = api.state.drafts[1]!.id;
+    api.state.log[0]!.savedDifferently = true;
     const store = useLogStore();
     await store.load();
-    expect(store.entries!.map((entry) => store.savedDifferently(entry))).toEqual([
-      true,
-      false,
-      false,
-      false,
+    const [first, second, , failed] = store.entries!;
+    expect([first!, second!, failed!].map(logOutcomeLabel)).toEqual([
+      "Saved, check in Tally",
+      "Saved in Tally",
+      "Not saved",
     ]);
+    expect([first!, second!].map(logOutcomeTone)).toEqual(["unknown", "posted"]);
   });
 });

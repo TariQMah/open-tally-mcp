@@ -21,6 +21,8 @@ export const LogEntrySchema = z.object({
   approvedBy: z.string().nullable(),
   outcome: z.enum(["posted", "failed", "unknown"]),
   message: z.string(),
+  /** Posted, but Tally saved it differently from what was asked: the user should check it. */
+  savedDifferently: z.boolean(),
   before: EntrySchema,
   after: EntrySchema,
 });
