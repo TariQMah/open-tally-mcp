@@ -34,6 +34,7 @@
  * GET    /api/connect             ConnectClientsResponse
  * POST   /api/connect/:id         ConnectActionResponse
  * DELETE /api/connect/:id         ConnectActionResponse
+ * POST   /api/connect/:id/test    -> ConnectTestResponse (200 also when the test fails)
  * GET    /api/notes               NoteListQuery -> NoteListResponse
  * POST   /api/notes               NoteCreateRequest -> NoteResponse (accepted at once)
  * PUT    /api/notes/:id           NoteUpdateRequest -> NoteResponse
@@ -209,6 +210,10 @@ export const ConnectActionResponseSchema = z.object({
   backupPath: z.string().nullable(),
 });
 export type ConnectActionResponse = z.infer<typeof ConnectActionResponseSchema>;
+
+/** "Test it": whether an AI app's way to Tally works. `message` says what is wrong and what to do. */
+export const ConnectTestResponseSchema = z.object({ ok: z.boolean(), message: z.string() });
+export type ConnectTestResponse = z.infer<typeof ConnectTestResponseSchema>;
 
 /** Without `company`, the notes of every company. */
 export const NoteListQuerySchema = z.object({ company: z.string().optional() });

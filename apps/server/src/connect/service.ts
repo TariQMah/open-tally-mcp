@@ -1,5 +1,5 @@
 /** The Connect buttons: who is connected, and adding or removing our one entry. */
-import type { ConnectActionResponse, ConnectClient } from "@otm/shared";
+import type { ConnectActionResponse, ConnectClient, ConnectTestResponse } from "@otm/shared";
 
 import {
   AUTO_APPS,
@@ -136,10 +136,21 @@ export class Connect {
     return this.inTurn(() => this.remove(this.autoApp(id)));
   }
 
+  test(id: string): Promise<ConnectTestResponse> {
+    this.known(id);
+    return Promise.resolve({ ok: false, message: "Testing is not ready in this version yet." });
+  }
+
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
     const result = this.queue.then(work);
     this.queue = result.catch(() => undefined);
     return result;
+  }
+
+  private known(id: string): void {
+    if (![...AUTO_APPS, ...MANUAL_APPS].some((app) => app.id === id)) {
+      throw new ConnectError("That AI app is not known.", 404);
+    }
   }
 
   private autoApp(id: string): AutoApp {

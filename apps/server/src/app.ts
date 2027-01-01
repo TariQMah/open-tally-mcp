@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 
 import { sameSecret } from "./auth.ts";
+import type { Connect } from "./connect/service.ts";
 import type { Core } from "./core.ts";
 import { createApi } from "./http/api.ts";
 import { errorResponse } from "./http/errors.ts";
@@ -18,6 +19,8 @@ export interface AppOptions extends Allowed {
   note?(message: string): void;
   /** Updates and starting at sign-in. */
   updates?: Updater;
+  /** The Connect buttons. Tests pass their own, so that no real settings are reached. */
+  connect?: Connect;
 }
 
 const bearer = (header: string | undefined): string =>
@@ -47,7 +50,7 @@ export function createApp(options: AppOptions): Hono {
   if (mcp) app.route("/mcp", mcp);
   app.all("/mcp/*", (c) => c.json({ error: { message: "Not found." } }, 404));
 
-  app.route("/api", createApi(core, options.updates));
+  app.route("/api", createApi(core, options.updates, options.connect));
   app.get("*", (c) => serveWebFile(webFiles, c.req.path) ?? c.text("Not found.", 404));
 
   return app;

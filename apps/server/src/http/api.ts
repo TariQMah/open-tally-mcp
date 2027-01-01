@@ -16,6 +16,7 @@ import {
   SettingsUpdateSchema,
   UpdatePreferencesSchema,
   type CompaniesResponse,
+  type ConnectClientsResponse,
   type Draft,
   type GroupListResponse,
   type LedgerListResponse,
@@ -28,6 +29,8 @@ import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 
 import { SESSION_SECONDS } from "../auth.ts";
+import { ConnectError } from "../connect/files.ts";
+import { Connect } from "../connect/service.ts";
 import type { Core } from "../core.ts";
 import { backupFiles, removeFiles } from "../db/backups.ts";
 import { UpdateBlocked, type Updater } from "../update/updater.ts";
@@ -39,7 +42,7 @@ import { needsPin } from "./weakens.ts";
 
 const COOKIE = "otm_session";
 
-export function createApi(core: Core, updates?: Updater): Hono {
+export function createApi(core: Core, updates?: Updater, connect = new Connect()): Hono {
   const { auth, changes, drafts, log, notes, settings } = core;
   const api = new Hono();
   const tallyClient = () => core.tally().client;
@@ -218,14 +221,37 @@ export function createApi(core: Core, updates?: Updater): Hono {
     return c.json({ deleted: true });
   });
 
-  // The Connect buttons come later.
-  api.get("/connect", (c) => c.json({ clients: [] }));
-
+  addConnectRoutes(api, connect);
   if (updates) addUpdateRoutes(api, updates);
 
   api.all("*", (c) => c.json({ error: { message: "Not found." } }, 404));
 
   return api;
+}
+
+function addConnectRoutes(api: Hono, connect: Connect): void {
+  /** What went wrong with a settings file is for the user to read. */
+  const plain = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (failure) {
+      if (!(failure instanceof ConnectError)) throw failure;
+      throw new RequestError(failure.status, failure.message);
+    }
+  };
+
+  api.get("/connect", async (c) =>
+    c.json({ clients: await plain(() => connect.list()) } satisfies ConnectClientsResponse),
+  );
+  api.post("/connect/:id", async (c) =>
+    c.json(await plain(() => connect.connect(c.req.param("id")))),
+  );
+  api.delete("/connect/:id", async (c) =>
+    c.json(await plain(() => connect.disconnect(c.req.param("id")))),
+  );
+  api.post("/connect/:id/test", async (c) =>
+    c.json(await plain(() => connect.test(c.req.param("id")))),
+  );
 }
 
 function addUpdateRoutes(api: Hono, updates: Updater): void {
