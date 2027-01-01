@@ -110,18 +110,25 @@ async function ledgerDetails(call: Call, company: string, ledger: LedgerInfo): P
   );
 }
 
+/** Names alike enough that one of them was probably meant. */
+const CLOSE_MATCH = 0.7;
+
 const findMaster: Tool = {
   name: "find_master",
   title: "Find a ledger, group or voucher type",
   description:
     "Find the exact name of a ledger, group or voucher type, or list the ledgers of a group. " +
-    'An exact ledger name also shows its details. Example: {"query": "hdfc"} or ' +
-    '{"group": "Sundry Debtors"}.',
+    'An exact ledger name also shows its details. Examples: {"query": "hdfc"}, ' +
+    '{"query": "creditors", "kind": "group"} or {"group": "Sundry Debtors"}.',
   write: false,
   annotations: readOnly,
   properties: {
     query: textField("Part of the name."),
-    kind: choiceField(["ledger", "group", "voucher_type", "stock_item"]),
+    kind: choiceField(
+      ["ledger", "group", "voucher_type", "stock_item"],
+      'Leave out to search all. "group" is a heading of ledgers, such as Sundry Creditors. ' +
+        '"voucher_type" is a type of entry, such as Payment or Journal.',
+    ),
     group: textField("List all ledgers under this group."),
     company: companyField,
     page: pageField,
@@ -194,7 +201,19 @@ const findMaster: Tool = {
           : kind === "voucher_type"
             ? (["voucherType"] as const)
             : (["ledger", "group", "voucherType"] as const);
-    const matches = await call.tally.findMaster(company, query, { kinds: [...kinds] });
+    let matches = await call.tally.findMaster(company, query, { kinds: [...kinds] });
+    let heading = "Best matches first:";
+    const close = (m: { score: number }): boolean => m.score >= CLOSE_MATCH;
+    if (kind !== undefined && !matches.some(close)) {
+      // A model can pick the wrong kind: say what the name is instead of "nothing".
+      const any = await call.tally.findMaster(company, query);
+      if (matches.length === 0 ? any.length > 0 : any.some(close)) {
+        heading =
+          `No ${kind.replace("_", " ")} is ${matches.length === 0 ? "like" : "close to"} ` +
+          `"${shown.clean(query)}". Closest names of every kind:`;
+        matches = any;
+      }
+    }
     if (matches.length === 0) {
       return `Nothing is like "${shown.clean(query)}". Try a shorter part of the name.`;
     }
@@ -205,7 +224,7 @@ const findMaster: Tool = {
         ? await ledgerDetails(call, company, await findLedger(call, company, only.name))
         : "";
     return lines(
-      "Best matches first:",
+      heading,
       ...matches.map((m) => {
         const label = m.kind === "voucherType" ? "voucher type" : m.kind;
         const parent = m.parent ? `, under ${shown.text(m.parent)}` : "";

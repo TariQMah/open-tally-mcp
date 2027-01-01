@@ -158,6 +158,23 @@ describe("reading", () => {
     );
   });
 
+  test("a search of the wrong kind names the kind that does match", async () => {
+    const wrong = await ok("find_master", { query: "creditors", kind: "voucher_type" });
+    expect(wrong).toStartWith(
+      'No voucher type is like "creditors". Closest names of every kind:\n' +
+        '- "Sundry Creditors" (group, under "Current Liabilities")',
+    );
+    // "Rent" is a little like "payment", which must not hide the voucher type.
+    expect(await ok("find_master", { query: "payment", kind: "ledger" })).toStartWith(
+      'No ledger is close to "payment". Closest names of every kind:\n- "Payment" (voucher type',
+    );
+    const right = await ok("find_master", { query: "creditors", kind: "group" });
+    expect(right).toStartWith("Best matches first:");
+    expect(await ok("find_master", { query: "zzzz", kind: "group" })).toStartWith(
+      'Nothing is like "zzzz"',
+    );
+  });
+
   test("reports carry our totals and say when stock is missing", async () => {
     const tb = await ok("get_report", { report: "Trial Balance" });
     expect(tb).toContain("Total debit ₹1,02,000.00; total credit ₹1,02,000.00");
