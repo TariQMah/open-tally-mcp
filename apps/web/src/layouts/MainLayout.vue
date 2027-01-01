@@ -113,7 +113,10 @@ function skip(): void {
           <AppIcon :icon="Menu" :size="18" />
           <q-tooltip>Menu</q-tooltip>
         </q-btn>
-        <q-toolbar-title>Open Tally MCP</q-toolbar-title>
+        <q-toolbar-title>
+          <img class="mark" src="/favicon.svg" alt="" width="24" height="24" />
+          Open Tally MCP
+        </q-toolbar-title>
         <router-link to="/" class="connection" role="status">
           <AppIcon :icon="connection.icon" :class="connection.tone" />
           <span>{{ connection.text }}</span>

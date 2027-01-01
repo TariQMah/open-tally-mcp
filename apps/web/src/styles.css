@@ -261,6 +261,11 @@ summary {
   letter-spacing: normal;
   padding: 0;
 }
+/* The logo beside the name. */
+.mark {
+  vertical-align: middle;
+  margin-right: var(--s2);
+}
 .bar__goto {
   border: var(--border);
   padding: 2px var(--s2);
@@ -1095,6 +1100,17 @@ summary {
     overflow: hidden;
     clip-path: inset(50%);
   }
+  /* Keeps the whole name in the bar beside the logo. */
+  .bar .q-toolbar {
+    gap: var(--s1);
+    padding: 0 var(--s2);
+  }
+  .connection {
+    margin-right: 0;
+  }
+  .bar .mark {
+    margin-right: var(--s1);
+  }
   .choice__text {
     margin-left: 0;
   }
@@ -1125,6 +1141,12 @@ summary {
   }
   .stand dd {
     margin-bottom: var(--s2);
+  }
+}
+/* The smallest windows have room for the name only. */
+@media (max-width: 359px) {
+  .bar .mark {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

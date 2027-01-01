@@ -8,7 +8,10 @@ const linked = location.pathname === "/approvals" && location.search.includes("d
 
 <template>
   <main class="signin">
-    <h1>Open Tally MCP</h1>
+    <h1>
+      <img class="mark" src="/favicon.svg" alt="" width="32" height="32" />
+      Open Tally MCP
+    </h1>
     <div v-if="session.state === 'checking'" class="row items-center q-gutter-sm" role="status">
       <q-spinner size="24px" aria-hidden="true" />
       <span>Signing in…</span>
