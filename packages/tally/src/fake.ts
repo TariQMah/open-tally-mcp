@@ -447,13 +447,27 @@ export class FakeTally {
       if (isRevenue) profit += amount;
       if (isRevenue === revenue) totals.set(group, (totals.get(group) ?? 0) + amount);
     }
-    totals.set(revenue ? "Nett Profit" : "Profit & Loss A/c", revenue ? -profit : profit);
+    // The real Profit and Loss has no line for its result; the Balance Sheet carries it.
+    if (!revenue) totals.set("Profit & Loss A/c", profit);
     const tag = `${prefix}AMT`;
     const lines = [...totals].map(([name, amount]) => {
       const account = `<DSPACCNAME>${el("DSPDISPNAME", name)}</DSPACCNAME>`;
       const label = prefix === "BS" ? `<BSNAME>${account}</BSNAME>` : account;
       const main = el("BSMAINAMT", amount === 0 ? "" : amountText(amount));
-      return `${label}<${tag}><${prefix}SUBAMT></${prefix}SUBAMT>${main}</${tag}>`;
+      const line = `${label}<${tag}><${prefix}SUBAMT></${prefix}SUBAMT>${main}</${tag}>`;
+      if (!revenue) return line;
+      // The parts of a Profit and Loss line follow it, with the amount in the other column.
+      const parts = this.ledgers
+        .filter((ledger) => primary(ledger.group) === name)
+        .map((ledger) => {
+          const part = this.balance(ledger, asOf, true);
+          if (part === 0) return "";
+          return (
+            `<DSPACCNAME>${el("DSPDISPNAME", ledger.name)}</DSPACCNAME>` +
+            `<${tag}>${el(`${prefix}SUBAMT`, amountText(part))}<BSMAINAMT></BSMAINAMT></${tag}>`
+          );
+        });
+      return line + parts.join("");
     });
     return `<ENVELOPE>${lines.join("")}</ENVELOPE>`;
   }

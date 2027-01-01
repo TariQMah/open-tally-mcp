@@ -217,19 +217,26 @@ const findMaster: Tool = {
   },
 };
 
+/** A line that already gives the result. A group such as "Net Sales" is not one. */
+const RESULT_LINE = /^\s*nett? (profit|loss)\s*:?\s*$/i;
+/** A subtotal of lines that are already counted. */
+const SUBTOTAL_LINE = /^\s*gross (profit|loss)( [bc]\/[dfo])?\s*:?\s*$/i;
+
 /** Tally's export of the Profit and Loss has no line for the result, so it is added here. */
-function netResult(reportLines: readonly ReportLine[]): string | false {
+export function netResult(reportLines: readonly ReportLine[]): string | false {
+  const main = reportLines.filter((line) => line.level === "main");
   // Should a release of Tally send one, it is not said twice.
-  if (reportLines.some((line) => /^nett? /i.test(line.name))) return false;
+  if (main.some((line) => RESULT_LINE.test(line.name))) return false;
   let net = 0;
-  for (const line of reportLines) {
-    if (line.level !== "main") continue;
+  for (const line of main) {
+    if (SUBTOTAL_LINE.test(line.name)) continue;
     net += line.amount.side === "credit" ? line.amount.amountPaise : -line.amount.amountPaise;
   }
-  return (
-    `Net ${net < 0 ? "loss" : "profit"} for the period: ${rupees(Math.abs(net))} ` +
-    "(income less costs and expenses in the lines above)."
-  );
+  const result =
+    net === 0
+      ? "Net result for the period: ₹0.00, neither profit nor loss"
+      : `Net ${net < 0 ? "loss" : "profit"} for the period: ${rupees(Math.abs(net))}`;
+  return `${result} (income less costs and expenses in the lines above).`;
 }
 
 function reportLine(call: Call, line: ReportLine): string {

@@ -203,7 +203,8 @@ removes what an interrupted run left.
 - `Bills Receivable` and `Bills Payable` file a bill by its sign, not by the party's group: an advance from a customer
   is listed under payable.
 - The exported `Profit and Loss` has no line for the net profit or loss; it is the sum of its main lines (credit less
-  debit), which matched the revenue ledgers of the trial balance.
+  debit), which matched the revenue ledgers of the trial balance. No "Gross Profit" line counted into that sum was
+  seen, but only one company, without stock kept in the accounts, has been tried.
 - `Stock Summary` exports as `DSPACCNAME` / `DSPSTKINFO` pairs with quantity, rate and value (negative is stock held).
   Its total equals the stock items' `CLOSINGVALUE`. In this company quantity and rate were empty.
 - That company does not integrate accounts with inventory, and the closing stock in its Profit and Loss is a different

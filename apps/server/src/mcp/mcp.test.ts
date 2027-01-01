@@ -6,6 +6,7 @@ import { TallyError } from "@otm/tally";
 import { Hono } from "hono";
 
 import { createMcpRoutes } from "./index.ts";
+import { netResult } from "./read.ts";
 import {
   addEntries,
   makeDraft,
@@ -160,9 +161,6 @@ describe("reading", () => {
   test("reports carry our totals and say when stock is missing", async () => {
     const tb = await ok("get_report", { report: "Trial Balance" });
     expect(tb).toContain("Total debit ₹1,02,000.00; total credit ₹1,02,000.00");
-    const pl = await ok("get_report", { report: "p&l" });
-    expect(pl).toContain("Nett Profit");
-    expect(pl).not.toContain("Net profit for the period");
     expect(await ok("get_report", { report: "balance_sheet" })).toContain("Balance sheet of");
     expect(await ok("get_report", { report: "stock_summary" })).toContain("no stock");
     t.fake.stock = [{ name: "Paint", quantity: "10 Ltr", rate: "250.00/Ltr", value: 2_500_00 }];
@@ -171,6 +169,52 @@ describe("reading", () => {
     expect(stock).toContain('"Paint" | quantity 10 Ltr');
     t.fake.stock = [];
     expect(await fails("get_report", { report: "gst" })).toContain("trial_balance");
+  });
+
+  test("the profit and loss ends with the profit or loss, which Tally does not send", async () => {
+    const report = () => ok("get_report", { report: "p&l" });
+    const profit = await report();
+    expect(profit).toContain('"Sales Accounts": ₹2,000.00 credit\n    "Sales": ₹2,000.00 credit');
+    expect(profit).toContain('"Indirect Expenses": ₹1,500.00 debit\n    "Rent": ₹1,500.00 debit');
+    expect(profit).not.toContain("Nett");
+    // Counting the indented parts too would say ₹1,000.00.
+    expect(profit).toContain("Net profit for the period: ₹500.00 (");
+
+    const rent = (paise: number) =>
+      t.fake.addVoucher({
+        date: "2026-06-01",
+        type: "Payment",
+        lines: [
+          { ledger: "Rent", amount: -paise },
+          { ledger: "Cash", amount: paise },
+        ],
+      });
+    rent(500_00);
+    expect(await report()).toContain("Net result for the period: ₹0.00, neither profit nor loss");
+    rent(300_50);
+    const loss = await report();
+    expect(loss).toContain('"Rent": ₹2,300.50 debit');
+    expect(loss).toContain("Net loss for the period: ₹300.50 (");
+    expect(loss).not.toContain("Net profit");
+  });
+
+  test("only a line that is the result, or a gross subtotal, is left out of it", () => {
+    const line = (name: string, side: "debit" | "credit", amountPaise: number) => ({
+      name,
+      level: "main" as const,
+      amount: { side, amountPaise },
+    });
+    const books = [line("Net Sales", "credit", 900_00), line("Net Purchases", "debit", 400_00)];
+    expect(netResult(books)).toContain("Net profit for the period: ₹500.00");
+    expect(netResult([...books, line("Nett Profit and Commission", "debit", 100_00)])).toContain(
+      "Net profit for the period: ₹400.00",
+    );
+    for (const name of ["Nett Profit", "Net Loss", "NETT PROFIT:"]) {
+      expect(netResult([...books, line(name, "debit", 500_00)])).toBe(false);
+    }
+    for (const name of ["Gross Profit", "Gross Profit c/o", "Gross Loss b/f"]) {
+      expect(netResult([...books, line(name, "credit", 500_00)])).toContain("₹500.00");
+    }
   });
 
   test("outstanding bills with ageing", async () => {
