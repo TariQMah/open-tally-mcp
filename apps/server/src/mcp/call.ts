@@ -37,12 +37,14 @@ export async function findCompany(call: Call, name: string | undefined): Promise
     throw new ToolError(`Several companies are open. Give "company" as one of: ${list}.`);
   }
   const wanted = name.toLowerCase();
+  // As in `findNamed`: also without the characters that cannot be seen.
+  const asked = oneLine(name).trim().toLowerCase();
   const seen = matchedAs(call);
   const found = [
     companies.filter((c) => seen(c.name) === name),
     companies.filter((c) => seen(c.name).toLowerCase() === wanted),
-    companies.filter((c) => call.shown.clean(c.name).toLowerCase() === wanted),
-    companies.filter((c) => seen(c.name).toLowerCase().includes(wanted)),
+    companies.filter((c) => call.shown.clean(c.name).trim().toLowerCase() === asked),
+    companies.filter((c) => call.shown.clean(c.name).toLowerCase().includes(asked)),
   ].find((matches) => matches.length > 0);
   if (found?.length === 1 && found[0]) return found[0];
   throw new ToolError(`No open company is called "${name}". Open companies: ${list}.`);
