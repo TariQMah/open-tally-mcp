@@ -606,6 +606,39 @@ describe("lost replies", () => {
     expect(logged()).toMatchObject([{ outcome: "posted" }]);
   });
 
+  const approver = (id: string) => h.core.drafts.get(id)?.approvedBy;
+
+  test("a retry the user approves after Direct Write names them as the approver", async () => {
+    direct();
+    loseReplyAndLookup(false);
+    const draft = draftOf(await submit(create()));
+    expect(logged()).toMatchObject([{ outcome: "unknown", approvedBy: null }]);
+    h.fake.companyOpen = true;
+    expect((await approve(draft)).status).toBe("posted");
+    expect(imports(h.fake)).toBe(2);
+    expect(approver(draft.id)).toBe("User in the web page");
+    expect(logged()).toMatchObject([
+      { outcome: "posted", approvedBy: "User in the web page", mode: "direct" },
+    ]);
+  });
+
+  test.each(["looked up", "asked again", "approved when already there"])(
+    "a Direct Write entry that was there all along has no approver: %s",
+    async (how) => {
+      direct();
+      loseReplyAndLookup(true);
+      const draft = draftOf(await submit(create()));
+      h.fake.companyOpen = true;
+      if (how === "looked up") await h.core.changes.resolveUnknown();
+      else if (how === "asked again") await submit(create());
+      else await approve(draft);
+      expect(h.core.changes.getDraft(draft.id)?.status).toBe("posted");
+      expect(imports(h.fake)).toBe(1);
+      expect(approver(draft.id)).toBeNull();
+      expect(logged()).toMatchObject([{ outcome: "posted", approvedBy: null, mode: "direct" }]);
+    },
+  );
+
   test("asking again in Direct Write does not make a second entry", async () => {
     direct();
     loseReplyAndLookup(true);

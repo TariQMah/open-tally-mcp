@@ -306,7 +306,9 @@ export class Changes implements ChangeService {
       const draft = this.#finish(id, from, "failed", result(false, READ_ONLY));
       return { status: "failed", draft, message: READ_ONLY };
     }
-    if (!drafts.move(id, from, "posting")) throw new ChangeError(409, STALE);
+    // A retry the user approves is their decision, even if the first send was by Direct Write.
+    const approval = byUser && from === "unknown" ? { approvedBy: APPROVER, mode } : {};
+    if (!drafts.move(id, from, "posting", approval)) throw new ChangeError(409, STALE);
     stored = drafts.require(id);
 
     const connection = this.deps.tally();
