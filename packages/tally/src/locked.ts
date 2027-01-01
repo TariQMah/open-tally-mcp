@@ -2,7 +2,7 @@
  * Lines holding details this package cannot express. They can only be sent back to Tally as it
  * wrote them, so an alter must leave them as they are.
  */
-import { VoucherLineSchema, type Voucher } from "@otm/shared";
+import { quoted, VoucherLineSchema, type Voucher } from "@otm/shared";
 
 import type { LockedLine, VoucherDetail } from "./types.ts";
 
@@ -47,10 +47,10 @@ export function matchLines(current: VoucherDetail, next: Voucher): LineMatch {
 
 /** The message for the first line that stops an alter. */
 export function lockedMessage(problem: LineMatch["problems"][number]): string {
-  const what = `The "${problem.ledger.trim()}" line has ${problem.reasons.join(", ")}`;
+  const what = `The ${quoted(problem.ledger)} line has ${problem.reasons.join(", ")}`;
   if (problem.problem === "party") {
     return (
-      `${what} and names "${problem.needsLedger?.trim()}" as its party, so that ledger must ` +
+      `${what} and names ${quoted(problem.needsLedger ?? "")} as its party, so that ledger must ` +
       "stay on the entry. Keep it, or make this change in Tally."
     );
   }

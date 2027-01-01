@@ -150,6 +150,8 @@ export interface VoucherSearch {
   maxPaise?: Paise;
   /** Looked for in narration, number, reference and ledger names. */
   text?: string;
+  /** What `text` is compared with, for each value. By default the value as Tally holds it. */
+  view?: (value: string) => string;
   /** Default 50. Reading stops once `offset + limit` matches are found. */
   limit?: number;
   offset?: number;

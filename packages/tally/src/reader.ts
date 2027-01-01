@@ -1,4 +1,5 @@
 /** Everything that only reads from Tally. */
+import { quoted } from "@otm/shared";
 import { addMonths, Budget, monthStart, readInChunks } from "./chunks.ts";
 import { TallyError } from "./errors.ts";
 import { rank } from "./fuzzy.ts";
@@ -160,7 +161,8 @@ export class TallyReader {
   async findMaster(
     company: string,
     query: string,
-    options: { kinds?: MasterKind[]; limit?: number } = {},
+    /** `view`: what each name is compared as. The names returned are as Tally holds them. */
+    options: { kinds?: MasterKind[]; limit?: number; view?: (name: string) => string } = {},
   ): Promise<MasterMatch[]> {
     const kinds = options.kinds ?? ["ledger", "group", "voucherType"];
     const all: { kind: MasterKind; name: string; parent: string; names: string[] }[] = [];
@@ -179,7 +181,8 @@ export class TallyReader {
         all.push({ kind: "voucherType", name: v.name, parent: v.parent, names: [v.name] });
       }
     }
-    return rank(query, all, (m) => m.names, options.limit).map(({ item, score }) => ({
+    const view = options.view ?? ((name: string) => name);
+    return rank(query, all, (m) => m.names.map(view), options.limit).map(({ item, score }) => ({
       kind: item.kind,
       name: item.name,
       parent: item.parent,
@@ -299,6 +302,7 @@ export class TallyReader {
     const { voucherType, ledger, text, minPaise, maxPaise } = search;
     const wantedLedger = ledger === undefined ? undefined : loose(ledger);
     const wantedText = text?.toLowerCase();
+    const view = search.view ?? ((value: string) => value);
     const offset = search.offset ?? 0;
     const limit = search.limit ?? 50;
     const found: VoucherSummary[] = [];
@@ -316,7 +320,7 @@ export class TallyReader {
             (wantedLedger === undefined || v.lines.some((l) => loose(l.ledger) === wantedLedger)) &&
             (wantedText === undefined ||
               [v.narration, v.voucherNumber, v.reference, ...v.lines.map((l) => l.ledger)].some(
-                (s) => s.toLowerCase().includes(wantedText),
+                (s) => view(s).toLowerCase().includes(wantedText),
               ));
           if (!wanted) continue;
           if (total >= offset && found.length < limit) found.push(v);
@@ -518,11 +522,11 @@ export class TallyReader {
   }
 
   protected unknownLedger(name: string, ledgers: readonly LedgerInfo[]): TallyError {
-    const near = rank(name, ledgers, (l) => [l.name, ...l.aliases], 3).map(
-      (r) => `"${r.item.name}"`,
+    const near = rank(name, ledgers, (l) => [l.name, ...l.aliases], 3).map((r) =>
+      quoted(r.item.name),
     );
     const hint = near.length > 0 ? ` Did you mean ${near.join(" or ")}?` : "";
-    return new TallyError("not_found", `There is no ledger "${name}".${hint}`);
+    return new TallyError("not_found", `There is no ledger ${quoted(name)}.${hint}`);
   }
 
   async outstanding(

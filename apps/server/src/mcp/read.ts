@@ -1,5 +1,5 @@
 /** The tools that only read. */
-import { resolveMode, type Mode, type VoucherLine } from "@otm/shared";
+import { resolveMode, stripHidden, type Mode, type VoucherLine } from "@otm/shared";
 import type { LedgerInfo, ReportLine, VoucherDetail, VoucherSummary } from "@otm/tally";
 
 import {
@@ -14,7 +14,7 @@ import {
 } from "./call.ts";
 import { ToolError } from "./errors.ts";
 import { showDate, financialYear, financialYearStart, type DateRange } from "./period.ts";
-import { amount, paginate, rupees } from "./text.ts";
+import { amount, entryName, paginate, rupees } from "./text.ts";
 import {
   choiceField,
   companyField,
@@ -202,12 +202,13 @@ const findMaster: Tool = {
           : kind === "voucher_type"
             ? (["voucherType"] as const)
             : (["ledger", "group", "voucherType"] as const);
-    let matches = await call.tally.findMaster(company, query, { kinds: [...kinds] });
+    const view = stripHidden;
+    let matches = await call.tally.findMaster(company, query, { kinds: [...kinds], view });
     let heading = "Best matches first:";
     const close = (m: { score: number }): boolean => m.score >= CLOSE_MATCH;
     if (kind !== undefined && !matches.some(close)) {
       // A model can pick the wrong kind: say what the name is instead of "nothing".
-      const any = await call.tally.findMaster(company, query);
+      const any = await call.tally.findMaster(company, query, { view });
       if (matches.length === 0 ? any.length > 0 : any.some(close)) {
         heading =
           `No ${kind.replace("_", " ")} is ${matches.length === 0 ? "like" : "close to"} ` +
@@ -397,7 +398,7 @@ const getLedgerStatement: Tool = {
       ...rows.map((e) =>
         [
           showDate(e.date),
-          `${shown.clean(e.voucherTypeName)} ${shown.clean(e.voucherNumber)}`.trim(),
+          entryName(shown, e),
           `${e.side} ${rupees(e.amountPaise)}`,
           `balance ${amount(e.balance)}`,
           `against ${e.against.map((a) => shown.text(a)).join(", ")}`,
@@ -530,7 +531,7 @@ function voucherRow(call: Call, v: VoucherSummary): string {
   return [
     `id ${entryId(v)}`,
     showDate(v.date),
-    `${shown.clean(v.voucherTypeName)} ${shown.clean(v.voucherNumber)}`.trim(),
+    entryName(shown, v),
     rupees(v.totalPaise),
     `debit ${names("debit")} / credit ${names("credit")}`,
     v.narration !== "" && `narration ${shown.text(v.narration, 150)}`,
@@ -607,7 +608,7 @@ const searchVouchers: Tool = {
       ...range,
       ...(ledger === undefined ? {} : { ledger }),
       ...(voucherType === undefined ? {} : { voucherType }),
-      ...(text === undefined ? {} : { text }),
+      ...(text === undefined ? {} : { text, view: stripHidden }),
       ...(min === undefined ? {} : { minPaise: min }),
       ...(max === undefined ? {} : { maxPaise: max }),
       limit: Number.MAX_SAFE_INTEGER,
@@ -688,7 +689,7 @@ export function describeVoucher(call: Call, v: VoucherDetail): string {
   const { shown } = call;
   return lines(
     `id ${entryId(v)}`,
-    `${shown.clean(v.voucherTypeName)} voucher ${shown.clean(v.voucherNumber)} dated ${showDate(v.date)}`,
+    `voucher ${entryName(shown, v)} dated ${showDate(v.date)}`,
     v.cancelled && "This entry is CANCELLED.",
     v.optional && "This entry is OPTIONAL: it is not in the books yet.",
     v.party !== "" && `party: ${shown.text(v.party)}`,
@@ -739,12 +740,13 @@ const getVoucher: Tool = {
         ...period,
         ...(voucherType === undefined ? {} : { voucherType }),
         text: number ?? "",
+        view: stripHidden,
         limit: Number.MAX_SAFE_INTEGER,
         allMatches: true,
       },
       call.read,
     );
-    const matches = found.vouchers.filter((v) => v.voucherNumber === number);
+    const matches = found.vouchers.filter((v) => stripHidden(v.voucherNumber) === number);
     const [only, second] = matches;
     if (!found.complete && (!only || !second)) {
       // Another entry with this number could be in the part not read.

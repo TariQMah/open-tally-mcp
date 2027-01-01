@@ -1,4 +1,5 @@
 /** What a tool gets for one call, and the lookups every tool shares. */
+import { stripHidden } from "@otm/shared";
 import type { CompanyInfo, LedgerInfo, ReadOptions, TallyClient, VoucherDetail } from "@otm/tally";
 import { similarity } from "@otm/tally";
 
@@ -49,7 +50,7 @@ export async function findCompany(call: Call, name: string | undefined): Promise
 /** Names close to `wanted`, for "did you mean". */
 export function nearNames(wanted: string, names: readonly string[], count = 3): string[] {
   return names
-    .map((name) => ({ name, score: similarity(wanted, name) }))
+    .map((name) => ({ name, score: similarity(wanted, stripHidden(name)) }))
     .filter((n) => n.score >= 0.3)
     .toSorted((a, b) => b.score - a.score)
     .slice(0, count)
@@ -73,6 +74,7 @@ export function findNamed<T extends { name: string; aliases?: string[] }>(
     items.filter((i) => i.name.trim().toLowerCase() === loose),
     items.filter((i) => i.aliases?.some((a) => a.trim().toLowerCase() === loose)),
     items.filter((i) => call.shown.clean(i.name).trim().toLowerCase() === loose),
+    items.filter((i) => i.aliases?.some((a) => call.shown.clean(a).trim().toLowerCase() === loose)),
   ].find((matches) => matches.length > 0);
   if (found?.length === 1 && found[0]) return found[0];
   const near = nearNames(

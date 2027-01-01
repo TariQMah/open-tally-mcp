@@ -6,6 +6,8 @@ import {
   checkBalance,
   formatMoney,
   LedgerSchema,
+  oneLine,
+  quoted,
   VoucherSchema,
   type Ledger,
   type LockedLedger,
@@ -113,7 +115,7 @@ async function inspectVoucher(
     if (!current.voucher) {
       return refuse(
         error(
-          `This entry cannot be changed here because it has ${current.unsupported.join(", ")}. ` +
+          `This entry cannot be changed here because it has ${oneLine(current.unsupported.join(", "))}. ` +
             "Change it in Tally.",
         ),
       );
@@ -217,7 +219,7 @@ function suggestion(name: string, names: readonly string[]): string {
     .filter((c) => c.score > 0.3)
     .toSorted((a, b) => b.score - a.score)
     .slice(0, 3)
-    .map((c) => `'${c.candidate}'`);
+    .map((c) => quoted(c.candidate));
   return near.length > 0 ? ` Did you mean ${near.join(" or ")}?` : "";
 }
 
@@ -235,7 +237,7 @@ function checkLines(
     if (found) return { ...line, ledger: found.name.trim() };
     messages.push(
       error(
-        `No ledger '${line.ledger}'.${suggestion(line.ledger, names)}`,
+        `No ledger ${quoted(line.ledger)}.${suggestion(line.ledger, names)}`,
         `lines.${index}.ledger`,
       ),
     );
@@ -272,8 +274,8 @@ async function duplicates(
   const total = formatMoney(checkBalance(voucher.lines).debitPaise);
   return [
     warning(
-      `This may be a duplicate: Tally already has a ${same.voucherTypeName} entry ` +
-        `${same.voucherNumber} on ${same.date} with the same ledgers and ₹${total}.${more}`,
+      `This may be a duplicate: Tally already has a ${quoted(same.voucherTypeName)} entry ` +
+        `${quoted(same.voucherNumber)} on ${same.date} with the same ledgers and ₹${total}.${more}`,
     ),
   ];
 }
@@ -298,7 +300,7 @@ async function inspectLedger(
     current = await client.getLedger(company, request.targetId);
     if (!current) {
       return refuse(
-        error(`No ledger '${request.targetId}'.${suggestion(request.targetId, names)}`),
+        error(`No ledger ${quoted(request.targetId)}.${suggestion(request.targetId, names)}`),
       );
     }
     if (settings.editScope === "own" && !own.has(company, current.tallyId)) {
@@ -315,10 +317,10 @@ async function inspectLedger(
     after = current ? { ...current.ledger, ...input } : input;
     const clash = matchLedger(ledgers, input.name);
     if (clash && clash.tallyId !== current?.tallyId) {
-      messages.push(error(`The ledger '${clash.name}' already exists.`, "name"));
+      messages.push(error(`The ledger ${quoted(clash.name)} already exists.`, "name"));
     } else if (!current) {
       const alike = names.find((n) => similarity(input.name, n) > 0.85);
-      if (alike) messages.push(warning(`There is a similar ledger '${alike}'.`));
+      if (alike) messages.push(warning(`There is a similar ledger ${quoted(alike)}.`));
     }
     const groups = await client.groups(company);
     const group = groups.find((g) => loose(g.name) === loose(input.group));
@@ -326,7 +328,10 @@ async function inspectLedger(
     else if (!current || loose(current.ledger.group) !== loose(input.group)) {
       const known = groups.map((g) => g.name);
       messages.push(
-        error(`There is no group '${input.group}'.${suggestion(input.group, known)}`, "group"),
+        error(
+          `There is no group ${quoted(input.group)}.${suggestion(input.group, known)}`,
+          "group",
+        ),
       );
     }
   }

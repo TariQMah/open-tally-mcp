@@ -24,7 +24,7 @@ import type { ChangeOutcome, ChangeRequest } from "../changes/types.ts";
 import { ToolError } from "./errors.ts";
 import { Args } from "./input.ts";
 import { showDate } from "./period.ts";
-import { amount, redactMessage, rupees } from "./text.ts";
+import { amount, entryName, redactMessage, rupees } from "./text.ts";
 import { choiceField, companyField, readOnly, textField, type Tool } from "./tool.ts";
 
 const VOUCHER_TYPES: Record<VoucherType, readonly string[]> = {
@@ -151,7 +151,7 @@ async function submit(call: Call, request: ChangeRequest, summary: string[]): Pr
     const { voucherNumber, message } = outcome.result;
     return [
       `POSTED. ${wording(outcome.draft).done} ${call.shown.clean(message)}`,
-      voucherNumber ? `Voucher number: ${call.shown.clean(voucherNumber)}` : "",
+      voucherNumber ? `Voucher number: ${call.shown.text(voucherNumber, 100)}` : "",
       `Record id: ${outcome.draft.id}`,
       ...tail,
     ]
@@ -701,8 +701,8 @@ const deleteEntry: Tool = {
         date: current.date,
       },
       [
-        `Delete ${call.shown.clean(current.voucherTypeName)} ${call.shown.clean(current.voucherNumber)} ` +
-          `dated ${showDate(current.date)}, ${rupees(current.totalPaise)} (id ${entryId(current)}).`,
+        `Delete voucher ${entryName(call.shown, current)} dated ${showDate(current.date)}, ` +
+          `${rupees(current.totalPaise)} (id ${entryId(current)}).`,
       ],
     );
   },

@@ -6,6 +6,7 @@
  */
 import {
   LedgerSchema,
+  quoted,
   resolveMode,
   VoucherSchema,
   type Draft,
@@ -194,7 +195,7 @@ export class Changes implements ChangeService {
     const { draft } = earlier;
     const state =
       draft.status === "posted"
-        ? `already posted${draft.tallyResult?.voucherNumber ? ` as number ${draft.tallyResult.voucherNumber}` : ""}`
+        ? `already posted${draft.tallyResult?.voucherNumber ? ` as number ${quoted(draft.tallyResult.voucherNumber)}` : ""}`
         : draft.status === "unknown"
           ? "not yet confirmed"
           : "waiting for approval";

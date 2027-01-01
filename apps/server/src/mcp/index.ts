@@ -1,6 +1,6 @@
 /** MCP over HTTP: protocol 2026-07-28, and the older `initialize` handshake current apps use. */
 import { createMcpHandler, Server, type McpServerFactory } from "@modelcontextprotocol/server";
-import { resolveMode } from "@otm/shared";
+import { resolveMode, stripHidden } from "@otm/shared";
 import { TallyError, type TallyErrorCode } from "@otm/tally";
 import { Hono } from "hono";
 
@@ -128,9 +128,9 @@ export function createMcpRoutes(ctx: AppContext, options: McpOptions = {}): Hono
           read: { deadlineMs: READ_DEADLINE_MS, signal: extra.mcpReq.signal },
         };
         const text = await tool.run(new Args(input, Object.keys(tool.properties)), call);
-        return { content: [{ type: "text" as const, text }] };
+        return { content: [{ type: "text" as const, text: stripHidden(text) }] };
       } catch (error) {
-        const text = explain(error, hide);
+        const text = stripHidden(explain(error, hide));
         return { content: [{ type: "text" as const, text }], isError: true };
       }
     });

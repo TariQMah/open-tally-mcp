@@ -4,6 +4,7 @@
  */
 import {
   LedgerSchema,
+  quoted,
   VoucherSchema,
   type Ledger,
   type RegistrationType,
@@ -325,7 +326,7 @@ export class TallyClient extends TallyReader {
     // Tally would silently change an existing ledger of the same name.
     const existing = findLedger(await this.ledgers(company), ledger.name);
     if (existing) {
-      throw new TallyError("already_exists", `The ledger "${existing.name}" already exists.`);
+      throw new TallyError("already_exists", `The ledger ${quoted(existing.name)} already exists.`);
     }
     await this.#requireGroup(company, ledger.group);
     const result = await this.#import(
@@ -354,7 +355,7 @@ export class TallyClient extends TallyReader {
     checkUnchanged(current.alterId, options);
     const clash = findLedger(ledgers, ledger.name);
     if (clash && clash.masterId !== current.masterId) {
-      throw new TallyError("already_exists", `The ledger "${clash.name}" already exists.`);
+      throw new TallyError("already_exists", `The ledger ${quoted(clash.name)} already exists.`);
     }
     await this.#requireGroup(company, ledger.group);
     // Tally replaces a whole list of dated records with what is sent, so send back what is there.
@@ -381,7 +382,7 @@ export class TallyClient extends TallyReader {
     if (result.errors + result.exceptions > 0 || result.deleted !== 1) {
       throw new TallyError(
         "rejected",
-        `Tally would not delete "${current.name}": ${result.message || "no reason given"} ` +
+        `Tally would not delete ${quoted(current.name)}: ${result.message || "no reason given"} ` +
           "A ledger with entries cannot be deleted.",
       );
     }
@@ -758,7 +759,7 @@ function confirmLedger(saved: Ledger, sent: Ledger): void {
   if (differs.length === 0) return;
   throw new TallyError(
     "tally_exception",
-    `Tally saved the ledger "${sent.name}" differently from what was asked ` +
+    `Tally saved the ledger ${quoted(sent.name)} differently from what was asked ` +
       `(${differs.map(fieldLabel).join(", ")}). Check it in Tally.`,
     true,
   );

@@ -2,7 +2,7 @@
  * How values are shown to the AI. Text that came from Tally or from a person is quoted and kept on
  * one line, so it cannot pretend to be part of the answer, and private details can be hidden.
  */
-import { formatMoney, type Paise, type Side } from "@otm/shared";
+import { formatMoney, oneLine, type Paise, type Side } from "@otm/shared";
 
 import { ToolError } from "./errors.ts";
 
@@ -42,13 +42,6 @@ export function redact(text: string): string {
 /** For our own messages: what they quote is checked as free text, the rest only for numbers. */
 export function redactMessage(message: string): string {
   return redactNumbers(message.replace(/"([^"]*)"/g, (_, quoted: string) => `"${redact(quoted)}"`));
-}
-
-/** One line, without control or text-direction characters. Keeps the joiners Indian scripts use. */
-export function oneLine(text: string): string {
-  return text
-    .replace(/[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, "")
-    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
 }
 
 export const rupees = (paise: Paise): string =>
@@ -100,3 +93,13 @@ export function paginate<T>(
   const more = page < pages ? ` Ask for page ${page + 1} to see more.` : " This is the last page.";
   return { rows, footer: `${range}${more} Totals cover all ${items.length} found.` };
 }
+
+/** "Payment" "12": the voucher type and number, which both come from Tally. */
+export const entryName = (
+  shown: Shown,
+  v: { voucherTypeName: string; voucherNumber: string },
+): string =>
+  [v.voucherTypeName, v.voucherNumber]
+    .filter((part) => part !== "")
+    .map((part) => shown.text(part, 100))
+    .join(" ");

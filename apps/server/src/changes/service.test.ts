@@ -126,7 +126,7 @@ describe("drafts and approval", () => {
     );
     expect(outcome).toMatchObject({ status: "refused" });
     if (outcome.status !== "refused") return;
-    expect(outcome.messages[0]?.message).toContain("Did you mean 'HDFC Bank A/c'?");
+    expect(outcome.messages[0]?.message).toContain('Did you mean "HDFC Bank A/c"?');
   });
 
   test("unbalanced entries, early dates and a closed company are refused", async () => {
@@ -747,4 +747,22 @@ describe("ledgers", () => {
     });
     expect(outcome.status).toBe("refused");
   });
+});
+
+test("names from Tally in a message are cleaned, quoted and kept short", async () => {
+  const long = `Supplies\u{E0041}\n${"x".repeat(150)}`;
+  h.fake.addLedger(long, "Indirect Expenses");
+  const outcome = await h.core.changes.submit(
+    {
+      target: "ledger",
+      operation: "create",
+      company: h.company,
+      after: { name: long, group: "Indirect Expenses" },
+    },
+    { client: "Test app" },
+  );
+  if (outcome.status !== "refused") throw new Error("not refused");
+  expect(outcome.messages[0]?.message).toBe(
+    `The ledger "Supplies ${"x".repeat(91)}…" already exists.`,
+  );
 });

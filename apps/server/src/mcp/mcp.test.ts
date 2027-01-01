@@ -398,6 +398,57 @@ describe("reading", () => {
   });
 });
 
+describe("characters a person cannot see", () => {
+  const TAG = "\u{E0069}\u{E0067}\u{E006E}";
+
+  test("are not shown, and the cleaned name still finds the real ledger and entry", async () => {
+    const name = `Tea${TAG} Stall`;
+    const ledger = t.fake.addLedger(name, "Indirect Expenses");
+    const entry = t.fake.addVoucher({
+      date: "2026-06-01",
+      type: "Payment",
+      number: `7${TAG}7`,
+      narration: `milk${TAG} bill`,
+      lines: [
+        { ledger: name, amount: -40_00 },
+        { ledger: "Cash", amount: 40_00 },
+      ],
+    });
+    try {
+      for (const text of [
+        await ok("find_master", { query: "Tea Stall" }),
+        await ok("search_vouchers", { text: "Tea Stall" }),
+        await ok("search_vouchers", { text: "milk bill" }),
+        await ok("get_voucher", { voucher_number: "77" }),
+        await ok("get_ledger_statement", { ledger: "tea stall" }),
+        await ok("get_report", { report: "trial_balance" }),
+        await fails("get_ledger_statement", { ledger: "Tea Stal" }),
+      ]) {
+        expect(text).toContain("Tea Stall");
+        expect(text).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
+      }
+      expect(await ok("find_master", { query: "Tea Stall" })).toContain("Details of");
+      expect(await ok("get_voucher", { voucher_number: "77" })).toContain(
+        'voucher "Payment" "77" dated',
+      );
+
+      await ok("save_voucher", {
+        type: "payment",
+        date: "2026-06-02",
+        debit_ledger: "Tea Stall",
+        credit_ledger: "Cash",
+        amount: 5,
+      });
+      expect(t.submitted[0]?.request).toMatchObject({ after: { lines: [{ ledger: name }, {}] } });
+      await ok("delete_entry", { name: "Tea Stall" });
+      expect(t.submitted[1]?.request).toMatchObject({ targetId: name });
+    } finally {
+      t.fake.vouchers.splice(t.fake.vouchers.indexOf(entry), 1);
+      t.fake.ledgers.splice(t.fake.ledgers.indexOf(ledger), 1);
+    }
+  });
+});
+
 describe("hiding private details", () => {
   const SECRETS = [
     "ABCPE1234F",
