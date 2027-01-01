@@ -45,6 +45,8 @@ Each release:
 - A production-configured build refused an unsigned update and stayed on its version. A package holding another
   publisher's validly signed EXE is refused too.
 - The normal (non-AOT) build: install, start, web page, bridge, uninstall.
+- While a Bun listener holds a port on `127.0.0.1`, a second one cannot take it, by the same user and also with
+  `SO_REUSEADDR` or Bun's `reusePort` (tried with a plain Bun 1.5.0 listener, not the app).
 
 ### The icon near the clock
 
@@ -87,7 +89,14 @@ choices and the Explorer restart were messages posted to the icon's own hidden w
 To repeat an install test, build with `OTM_BUILD` (see `update/build.ts`): another app id, data folder, start entry
 and port, a folder as update source, `"signer": ""` and `"quiet": true`. Put a dead or fake Tally port in the test data
 folder before the first start. Then `bun run release --dry-run --from <build folder>`, with `--previous` for the patch.
-The first run of a newly unpacked .NET SDK adds its tools folder to the user's PATH; remove it if the SDK is temporary.
+The first run of a newly unpacked .NET SDK adds its tools folder to the user's PATH. Set
+`DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false` for every `dotnet` and `release` command, or remove the entry afterwards.
+
+**On a PC with a real installation:** `OTM_BUILD` does not change the product title, and the packer is given that title
+for the Start menu shortcut. So a test installer would replace the real "Open Tally MCP" shortcut, and its uninstall
+would remove it. Change `--packTitle` in your copy of `release.ts` first. A trial run also updates the skill files that
+the real app saved for AI apps; run the trial with `USERPROFILE`, `APPDATA`, `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR` and
+`PI_CODING_AGENT_DIR` pointing at an empty folder.
 
 ## Known limits
 
