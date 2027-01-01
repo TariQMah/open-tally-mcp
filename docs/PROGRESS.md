@@ -13,18 +13,18 @@ State at the last update of this file; `git log` shows what came after.
 - Installer: install, update and uninstall proven on Windows with unsigned test builds. See `releasing.md`.
 - Logo: a ledger T-account in the app's blue, chosen by the owner. Files and how to make them: `assets/logo`.
 
-**Being built:** the icon near the clock, asked for by the owner, and the logo on the EXE and installer. It runs as a
-second process of the same EXE (`open-tally-mcp.exe tray`), because Bun calls its Windows access (`bun:ffi`) experimental
-and a fault there must never stop a post.
+- Icon near the clock, asked for by the owner, and the logo on the EXE, installer and shortcut: built, tested on Windows,
+  reviewed. It is a second process of the same EXE (`open-tally-mcp.exe tray`), because Bun calls its Windows access
+  (`bun:ffi`) experimental and a fault there must never stop a post. By hand, the owner still has to try: a real click
+  and menu, Win+B, sign out and in, and dragging the icon out of the `^` area.
 
 **Then, in this order**
-1. Review the icon. Compare the icon on the PC with the logo files.
-2. Try it all together: the built EXE, a real AI app and the real Tally, in the test company. OpenCode is on the
+1. Try it all together: the built EXE, a real AI app and the real Tally, in the test company. OpenCode is on the
    owner's PC and has a Connect button; Claude Desktop is not installed there. The test company is a copy of real books,
    so ask the owner which AI model may read it.
-3. Accuracy tests with small models, user documentation (drag the icon out of the `^` area; press Disconnect before
+2. Accuracy tests with small models, user documentation (drag the icon out of the `^` area; press Disconnect before
    uninstalling), security review.
-4. Smaller: update the GitHub build steps that use Node 20; let the server mark log entries Tally saved differently.
+3. Smaller: update the GitHub build steps that use Node 20; let the server mark log entries Tally saved differently.
 
 **Review and push**
 - Test a clean clone: `bun install --frozen-lockfile`, then the four checks and `bun run build:web`, in parallel.
@@ -133,7 +133,7 @@ Carry into wave 2:
 1. Connect buttons: Claude Desktop, Claude Code, OpenCode, Pi; settings backup; copy-paste steps for others.
 2. Velopack installer and updates, start at login, release command for the signing PC. Test an update while the
    `mcp` bridge is open.
-3. Accuracy tests with small cloud, local and open models.
+2. Accuracy tests with small cloud, local and open models.
 4. User documentation, then a security review.
 
 **Later:** Beta 2 adds GST sales/purchase and stock items.
